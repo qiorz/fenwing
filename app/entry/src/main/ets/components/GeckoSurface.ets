@@ -32,8 +32,16 @@ export struct GeckoSurface {
   @State private statusText: string = 'Native surface not created';
   @State private compWidth: number = 0;
   @State private compHeight: number = 0;
+  private pendingResizePx: number = 1107;
+  private pendingResizePy: number = 2090;
+  private imeResizeTimer: number = -1;
+  private resizeTimer: number = -1;
   @State private imeText: string = '';
   private lastImeText: string = '';
+  @StorageProp('geckoWinW') @Watch('onWinSizeChanged') winW: number = 0;
+  @StorageProp('geckoWinH') @Watch('onWinSizeChanged') winH: number = 0;
+  private lastWinW: number = 0;
+  private lastWinH: number = 0;
   @StorageProp('geckoImeState') @Watch('onImeStateChanged') imeState: string = '';
   private controller: XComponentController = new XComponentController();
 
@@ -54,10 +62,16 @@ export struct GeckoSurface {
   onImeStateChanged(): void {
     hilog.info(DOMAIN, TAG, 'IME state=%{public}s', this.imeState);
     if (this.imeState === 'show') {
+      // Every new focus starts a fresh diff session so stale hidden-input text
+      // from a previous field can never be subtracted from the new field.
+      this.lastImeText = '';
+      this.imeText = '';
       this.focusIme();
+      this.startImeResizePoll();
     } else {
       this.lastImeText = '';
       this.imeText = '';
+      this.stopImeResizePoll();
       this.blurIme();
     }
   }
@@ -66,6 +80,63 @@ export struct GeckoSurface {
     if (this.surfaceId.length > 0) {
       this.onSurfaceLost(this.surfaceId);
     }
+  }
+
+
+  // IME show/hide resizes XComponent; onAreaChange may not fire.
+  // Poll surface rect and push it to Gecko to keep touch coords aligned.
+  private startImeResizePoll(): void {
+    this.stopImeResizePoll();
+    let ticks: number = 0;
+    this.imeResizeTimer = setInterval(() => {
+      ticks += 1;
+      try {
+        const rect: SurfaceRect = this.controller.getXComponentSurfaceRect();
+        if (rect.surfaceWidth > 0 && rect.surfaceHeight > 0 &&
+          (rect.surfaceWidth !== this.pendingResizePx || rect.surfaceHeight !== this.pendingResizePy)) {
+          this.pendingResizePx = rect.surfaceWidth;
+          this.pendingResizePy = rect.surfaceHeight;
+          GeckoViewBoot.resizeSurface(rect.surfaceWidth, rect.surfaceHeight);
+          GeckoViewBoot.forceRepaint();
+        }
+      } catch (error) {
+        hilog.warn(DOMAIN, TAG, 'ime resize poll failed');
+      }
+      if (ticks > 20) {
+        this.stopImeResizePoll();
+      }
+    }, 300);
+  }
+
+  private stopImeResizePoll(): void {
+    if (this.imeResizeTimer >= 0) {
+      clearInterval(this.imeResizeTimer);
+      this.imeResizeTimer = -1;
+    }
+  }
+
+
+  // Window resize (soft keyboard/appearance): push new surface size to Gecko.
+  onWinSizeChanged(): void {
+    if (this.lastWinW > 0 && this.lastWinH > 0 && this.winW > 0 && this.winH > 0) {
+      const dw: number = this.winW - this.lastWinW;
+      const dh: number = this.winH - this.lastWinH;
+      if (dw !== 0 || dh !== 0) {
+        try {
+          const size: SurfaceSizeReport = GeckoViewBoot.surfaceSize();
+          const nw: number = size.width + dw;
+          const nh: number = size.height + dh;
+          if (nw > 0 && nh > 0) {
+            GeckoViewBoot.resizeSurface(nw, nh);
+            GeckoViewBoot.forceRepaint();
+          }
+        } catch (error) {
+          hilog.warn(DOMAIN, TAG, 'window resize push failed');
+        }
+      }
+    }
+    this.lastWinW = this.winW;
+    this.lastWinH = this.winH;
   }
 
   private focusIme(): void {
@@ -148,6 +219,11 @@ export struct GeckoSurface {
     const action: number = event.type === KeyType.Down ? 0 : 1;
     if (event.keyCode === KeyCode.KEYCODE_DEL || event.keyCode === KeyCode.KEYCODE_FORWARD_DEL) {
       if (event.type === KeyType.Down) {
+        if (this.lastImeText.length > 0) {
+          const nextText: string = this.lastImeText.substring(0, this.lastImeText.length - 1);
+          this.lastImeText = nextText;
+          this.imeText = nextText;
+        }
         GeckoViewBoot.deleteText(1);
       }
       return true;
@@ -199,15 +275,57 @@ export struct GeckoSurface {
         .onDestroy(() => {
           this.handleSurfaceDestroyed();
         })
+
         .onAreaChange((oldArea: Area, newArea: Area) => {
+          const oldW: number = this.compWidth;
+          const oldH: number = this.compHeight;
           this.compWidth = Number(newArea.width);
           this.compHeight = Number(newArea.height);
+          hilog.info(DOMAIN, TAG, 'areaChange vp=%{public}dx%{public}d old=%{public}dx%{public}d',
+            this.compWidth, this.compHeight, oldW, oldH);
+          // Keyboard/window resize: push new surface size to Gecko (debounced).
+          try {
+            const size: SurfaceSizeReport = GeckoViewBoot.surfaceSize();
+            if (oldW > 0 && oldH > 0 && size.width > 0 && size.height > 0 &&
+              (this.compWidth !== oldW || this.compHeight !== oldH)) {
+              const rect: SurfaceRect = this.controller.getXComponentSurfaceRect();
+              const pxW: number = rect.surfaceWidth;
+              const pxH: number = rect.surfaceHeight;
+              this.pendingResizePx = pxW;
+              this.pendingResizePy = pxH;
+              if (this.resizeTimer >= 0) {
+                clearTimeout(this.resizeTimer);
+              }
+              this.resizeTimer = setTimeout(() => {
+                GeckoViewBoot.resizeSurface(this.pendingResizePx, this.pendingResizePy);
+                GeckoViewBoot.forceRepaint();
+                this.resizeTimer = -1;
+              }, 250);
+            }
+          } catch (error) {
+            hilog.warn(DOMAIN, TAG, 'resize after area change failed');
+          }
         })
         .onTouch((event: TouchEvent) => {
           this.handleTouch(event);
         })
         .onMouse((event: MouseEvent) => {
           this.handleMouse(event);
+        })
+        .onSizeChange((oldArea: SizeOptions, newArea: SizeOptions) => {
+          hilog.info(DOMAIN, TAG, 'sizeChange w=%{public}d h=%{public}d', Number(newArea.width), Number(newArea.height));
+          try {
+            const rect: SurfaceRect = this.controller.getXComponentSurfaceRect();
+            if (rect.surfaceWidth > 0 && rect.surfaceHeight > 0 &&
+              (rect.surfaceWidth !== this.pendingResizePx || rect.surfaceHeight !== this.pendingResizePy)) {
+              this.pendingResizePx = rect.surfaceWidth;
+              this.pendingResizePy = rect.surfaceHeight;
+              GeckoViewBoot.resizeSurface(rect.surfaceWidth, rect.surfaceHeight);
+              GeckoViewBoot.forceRepaint();
+            }
+          } catch (error) {
+            hilog.warn(DOMAIN, TAG, 'sizeChange sync failed');
+          }
         })
         .onAxisEvent((event: AxisEvent) => {
           const dx: number = event.axisHorizontal ?? 0;
@@ -240,15 +358,28 @@ export struct GeckoSurface {
           } else if (previous.startsWith(value)) {
             GeckoViewBoot.deleteText(previous.length - value.length);
           } else {
-            if (previous.length > 0) {
-              GeckoViewBoot.deleteText(previous.length);
+            // Replace only the changed suffix: keep the longest common prefix
+            // so an IME composition committing over pinyin or replacing a
+            // middle candidate deletes exactly what changed.
+            let common: number = 0;
+            const maxCommon: number = Math.min(previous.length, value.length);
+            while (common < maxCommon && previous.charCodeAt(common) === value.charCodeAt(common)) {
+              common += 1;
             }
-            if (value.length > 0) {
-              GeckoViewBoot.insertText(value);
+            const removeCount: number = previous.length - common;
+            if (removeCount > 0) {
+              GeckoViewBoot.deleteText(removeCount);
+            }
+            const addedSuffix: string = value.substring(common);
+            if (addedSuffix.length > 0) {
+              GeckoViewBoot.insertText(addedSuffix);
             }
           }
           this.lastImeText = value;
           this.imeText = value;
+        })
+        .onSubmit(() => {
+          GeckoViewBoot.sendEnterKey(0);
         })
 
       if (this.showPlaceholder) {

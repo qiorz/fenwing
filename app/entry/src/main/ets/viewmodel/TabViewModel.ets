@@ -120,6 +120,25 @@ export class TabViewModel {
     this.notify();
   }
 
+  /** Updates the tab title only; loading state is owned by page-load events. */
+  setTitle(tabId: string, title: string): void {
+    const tab = this.findById(tabId);
+    if (tab === undefined) {
+      return;
+    }
+    tab.title = title;
+    this.notify();
+  }
+
+  markLoading(tabId: string): void {
+    const tab = this.findById(tabId);
+    if (tab === undefined) {
+      return;
+    }
+    tab.loadingState = LoadingState.LOADING;
+    this.notify();
+  }
+
   markLoaded(tabId: string, title: string): void {
     const tab = this.findById(tabId);
     if (tab === undefined) {
@@ -170,21 +189,61 @@ export class TabViewModel {
     if (trimmed.length === 0) {
       return ABOUT_NEW_TAB;
     }
-    if (trimmed.startsWith('http://') || trimmed.startsWith('https://') ||
-      trimmed.startsWith('about:') || trimmed.startsWith('file://')) {
+    const lowerInput: string = trimmed.toLowerCase();
+    if (lowerInput.startsWith('http://') || lowerInput.startsWith('https://') ||
+      lowerInput.startsWith('about:') || lowerInput.startsWith('file://')) {
       return trimmed;
     }
     if (trimmed.startsWith('/') || trimmed.startsWith('./')) {
       return `file://${trimmed}`;
     }
+    if (lowerInput === 'localhost' || lowerInput.startsWith('localhost:') ||
+      lowerInput.startsWith('localhost/') || lowerInput.startsWith('127.0.0.1') ||
+      lowerInput.startsWith('[::1]')) {
+      return `http://${trimmed}`;
+    }
     const hasDot = trimmed.indexOf('.') >= 0;
     const hasSpace = trimmed.indexOf(' ') >= 0;
     if (!hasDot || hasSpace) {
-      // Search intent. The engine resolves about:search in M4; keeping it
-      // internal avoids hardcoding a third-party provider in the UI layer.
-      return `${ABOUT_SEARCH}?engine=${encodeURIComponent(searchEngineName)}&q=${encodeURIComponent(trimmed)}`;
+      return TabViewModel.searchUrlFor(trimmed, searchEngineName);
     }
     return `https://${trimmed}`;
+  }
+
+  /** Resolves a search query to a real provider URL. The settings page accepts
+   *  a provider name (Bing/Baidu/Google/DuckDuckGo/Sogou/360) or a custom
+   *  https:// template containing %s for the encoded query. Unknown names fall
+   *  back to Bing CN so address-bar search always works on this device. */
+  static searchUrlFor(query: string, searchEngineName: string): string {
+    const encoded: string = encodeURIComponent(query);
+    const name: string = searchEngineName.trim();
+    const lower: string = name.toLowerCase();
+    if (lower.indexOf('http://') === 0 || lower.indexOf('https://') === 0) {
+      if (name.indexOf('%s') >= 0) {
+        return name.replace('%s', encoded);
+      }
+      if (name.indexOf('{query}') >= 0) {
+        return name.replace('{query}', encoded);
+      }
+      return name + encoded;
+    }
+    if (lower === 'baidu' || name === '百度') {
+      return `https://www.baidu.com/s?wd=${encoded}`;
+    }
+    if (lower === 'google' || name === '谷歌') {
+      return `https://www.google.com/search?q=${encoded}`;
+    }
+    if (lower === 'duckduckgo' || lower === 'ddg') {
+      return `https://duckduckgo.com/?q=${encoded}`;
+    }
+    if (lower === 'sogou' || name === '搜狗') {
+      return `https://www.sogou.com/web?query=${encoded}`;
+    }
+    if (lower === '360' || lower === 'so' || name === '360搜索') {
+      return `https://www.so.com/s?q=${encoded}`;
+    }
+    // Bing (including the legacy placeholder default) is the default.
+    return `https://cn.bing.com/search?q=${encoded}`;
   }
 
   static newTabUrl(): string {

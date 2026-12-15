@@ -9,7 +9,7 @@
  * mode, and writing history is hard-gated on private mode (T048).
  */
 
-import { common } from '@kit.AbilityKit';
+import { common, wantConstant } from '@kit.AbilityKit';
 import { picker, fileIo as p1fs, fileUri } from '@kit.CoreFileKit';
 import { window as p1window } from '@kit.ArkUI';
 import { router } from '@kit.ArkUI';
@@ -51,6 +51,10 @@ const PANEL_SETTINGS: string = 'settings';
 @Entry
 @Component
 struct BrowserPage {
+  private lastNewTabUrl: string = '';
+  private lastNewTabAt: number = 0;
+  @State inputVisible: boolean = false;
+  @State inputTextValue: string = '';
   @State private tabs: Array<TabChip> = [];
   @State private activeTabId: string = '';
   @State private currentUrl: string = '';
@@ -70,7 +74,15 @@ struct BrowserPage {
   @State private findQuery: string = '';
   @State private findMatchCase: boolean = false;
   @State private fullscreenUi: boolean = false;
-  @StorageProp('geckoProgress') geckoProgress: number = 0;
+  @StorageProp('geckoProgress') @Watch('onGeckoProgressChanged') geckoProgress: number = 0;
+  private progressHideTimer: number = -1;
+  @State private progressDisplay: number = 0;
+  private progressPending: number = 0;
+  @State private progressBarVisible: boolean = false;
+  private progressStallTimer: number = -1;
+  private progressCooldownUntil: number = 0;
+  private progressTickTimer: number = -1;
+  private progressLastStopAt: number = 0;
   @StorageProp('geckoMenuSeq') @Watch('onMenuEvent') geckoMenuSeq: number = 0;
   @StorageProp('geckoMenu') geckoMenuRaw: string = '';
   @State private menuVisible: boolean = false;
@@ -92,6 +104,7 @@ struct BrowserPage {
   private menuTree: Array<MenuItem> = new Array<MenuItem>();
   private expandedMenuIds: Array<number> = new Array<number>();
   private downloadHideTimer: number = -1;
+  private pendingDownloads: Map<number, DownloadEvent> = new Map<number, DownloadEvent>();
   // Per-tab URL stacks used for back/forward (the port's session-history NAPI
   // is not available at runtime, so the shell tracks navigation itself).
   private tabHistory: Map<string, Array<string>> = new Map();
@@ -102,6 +115,15 @@ struct BrowserPage {
   private engineIndexByTab: Map<string, number> = new Map();
   private tabByEngineIndex: Map<number, string> = new Map();
   private nextEngineIndex: number = 1;
+  // Saved multi-tab session is applied to Gecko only after the chrome window
+  // has actually created its TabManager (first real title). Creating sessions
+  // or loading URLs during bridge.initialize races chrome startup and was
+  // silently dropped, leaving restored tabs blank on relaunch.
+  private pendingRestore: SavedSession | undefined = undefined;
+  private pendingRestoreIds: Array<string> = new Array<string>();
+  private pendingRestoreActive: number = 0;
+  private pendingRestoreTimer: number = -1;
+  private restoreApplied: boolean = false;
   @StorageProp('engineUnclean') engineUnclean: boolean = false;
   @StorageProp('skipResume') skipResume: boolean = false;
   @StorageProp('debugCtxMenu') debugCtxMenu: boolean = false;
@@ -126,7 +148,7 @@ struct BrowserPage {
   @State private imagesEnabled: boolean = true;
   @State private doNotTrack: boolean = true;
   @State private privateByDefault: boolean = false;
-  @State private searchEngine: string = 'DuckDuckGo';
+  @State private searchEngine: string = 'Bing';
 
   @State private accountName: string = '';
   @State private engineLabel: string = '正在初始化原生桥…';
@@ -159,20 +181,23 @@ struct BrowserPage {
     }
     try {
       const event: DownloadEvent = JSON.parse(this.geckoDownload) as DownloadEvent;
+      const tracked: DownloadEvent = this.trackDownloadEvent(event);
       let text: string = '';
       if (event.type === 'start') {
-        text = `开始下载：${event.filename !== undefined ? event.filename : event.url}`;
+        text = `开始下载：${tracked.filename !== undefined ? tracked.filename : tracked.url}`;
       } else if (event.type === 'progress') {
-        const total: number = event.totalBytes !== undefined ? event.totalBytes : 0;
-        const got: number = event.receivedBytes !== undefined ? event.receivedBytes : 0;
+        const total: number = tracked.totalBytes !== undefined ? tracked.totalBytes : 0;
+        const got: number = tracked.receivedBytes !== undefined ? tracked.receivedBytes : 0;
         const pct: number = total > 0 ? Math.round(got * 100 / total) : 0;
         text = `下载中：${pct}%`;
       } else if (event.type === 'complete') {
-        text = `下载完成：${event.path}`;
-        this.recordDownload(event, DownloadState.COMPLETED);
+        text = `下载完成：${tracked.path}`;
+        this.recordDownload(tracked, DownloadState.COMPLETED);
+        this.pendingDownloads.delete(event.id);
       } else if (event.type === 'failed') {
-        text = `下载失败：${event.errorCode}`;
-        this.recordDownload(event, DownloadState.FAILED);
+        text = `下载失败：${tracked.errorCode !== undefined ? tracked.errorCode : 'unknown'}`;
+        this.recordDownload(tracked, DownloadState.FAILED);
+        this.pendingDownloads.delete(event.id);
       } else {
         return;
       }
@@ -192,7 +217,30 @@ struct BrowserPage {
     }
   }
 
+  /** Merges start/progress/complete events by id: the native complete event
+   *  only carries id+path, so filename/size must be remembered from start
+   *  and progress to show a useful record in the downloads panel. */
+  private trackDownloadEvent(event: DownloadEvent): DownloadEvent {
+    let tracked: DownloadEvent | undefined = this.pendingDownloads.get(event.id);
+    if (tracked === undefined) {
+      tracked = event;
+      this.pendingDownloads.set(event.id, tracked);
+    } else {
+      if (event.type !== undefined) { tracked.type = event.type; }
+      if (event.url !== undefined) { tracked.url = event.url; }
+      if (event.filename !== undefined) { tracked.filename = event.filename; }
+      if (event.totalBytes !== undefined) { tracked.totalBytes = event.totalBytes; }
+      if (event.receivedBytes !== undefined) { tracked.receivedBytes = event.receivedBytes; }
+      if (event.path !== undefined) { tracked.path = event.path; }
+      if (event.errorCode !== undefined) { tracked.errorCode = event.errorCode; }
+    }
+    return tracked;
+  }
+
   private recordDownload(event: DownloadEvent, state: DownloadState): void {
+    if (this.privateMode || this.viewModel.isPrivateMode()) {
+      return;
+    }
     try {
       const record = new DownloadRecord();
       record.id = `dl_${event.id}_${Date.now()}`;
@@ -300,21 +348,22 @@ struct BrowserPage {
   }
 
   private applyUserAgent(): void {
-    let mode: string = this.uaMode;
+    const overrideMode: string = AppStorage.get<string>('uaOverride') ?? '';
+    let mode: string = overrideMode.length > 0 ? overrideMode : this.uaMode;
     if (mode === 'harmony') {
-      mode = 'standard';
+      mode = 'desktop';
     } else if (mode === 'windows') {
       mode = 'desktop';
     }
     let ua: string = '';
     if (mode === 'chrome') {
       ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
-    } else if (mode === 'desktop') {
-      ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0';
     } else if (mode === 'mobile') {
-      ua = 'Mozilla/5.0 (Android 13; Mobile; rv:142.0) Gecko/142.0 Firefox/142.0';
+      ua = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
     } else {
-      ua = 'Mozilla/5.0 (HarmonyOS 5.0; Mobile; rv:142.0) Gecko/142.0 Firefox/142.0';
+      // Desktop UA by default so sites such as bilibili serve the PC layout
+      // (their mobile UA branch redirects search to m.bilibili.com).
+      ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0';
     }
     try {
       GeckoViewBoot.setCharPref('general.useragent.override', ua);
@@ -495,7 +544,12 @@ struct BrowserPage {
 
     this.viewModel.configure(PROFILE_ID, this.privateByDefault);
     this.privateMode = this.privateByDefault;
-    const saved: SavedSession | undefined = this.skipResume ? undefined : this.store.load();
+    // Session restore is intentionally disabled for this self-use candidate:
+    // the legacy multi-tab restore raced chrome startup and could show blank or
+    // mismatched tabs after relaunch. Start from a clean, deterministic tab on
+    // every launch; history/bookmarks/downloads remain persisted separately.
+    const saved: SavedSession | undefined = AppStorage.get<boolean>('restoreSessionOn') === true
+      ? this.store.load() : undefined;
     if (saved !== undefined && saved.tabs.length > 0) {
       this.restoreSession(saved);
       if (this.engineUnclean) {
@@ -520,7 +574,11 @@ struct BrowserPage {
       this.viewModel.markLoaded(firstTab.id, 'Example Domain');
     }
     if (this.engineRenderReady) {
-      this.startLoadWatchdog();
+      if (this.pendingRestore === undefined) {
+        this.startLoadWatchdog();
+      } else {
+        hilog.info(DOMAIN, TAG, 'waiting for chrome-ready before restoring %{public}d engine tab(s)', this.pendingRestore.tabs.length);
+      }
     }
     setTimeout(() => {
       this.applyUserAgent();
@@ -560,21 +618,53 @@ struct BrowserPage {
     }, 150);
   }
 
+  /** Background tabs (e.g. a still-playing Bilibili tab) also emit URL events.
+   *  Only the active engine session may drive the address bar/active tab URL. */
+  private isGeckoEventForActiveSession(): boolean {
+    const activeIndex: number | undefined = this.activeEngineIndex();
+    if (activeIndex === undefined || this.geckoSession.length === 0) {
+      return true;
+    }
+    if (this.geckoSession === String(activeIndex)) {
+      return true;
+    }
+    // Some lifecycle events use synthetic ids such as "auto-1"; only reject a
+    // plain numeric mismatch so genuine active events are never lost.
+    const plain: RegExp = /^[0-9]+$/;
+    return !plain.test(this.geckoSession);
+  }
+
   /** Engine URL change keeps the address bar and the active tab's URL in sync. */
   private onGeckoUrlChanged(): void {
     if (this.geckoUrl.length === 0) {
       return;
     }
-    this.currentUrl = this.geckoUrl;
-    this.stopLoadWatchdog();
     const activeTabId: string = this.viewModel.getActiveTabId();
-    if (activeTabId.length > 0) {
-      this.viewModel.setUrl(activeTabId, this.geckoUrl);
+    let targetTabId: string = activeTabId;
+    const plain: RegExp = /^[0-9]+$/;
+    if (plain.test(this.geckoSession)) {
+      const mapped: string | undefined = this.tabByEngineIndex.get(Number(this.geckoSession));
+      if (mapped !== undefined) {
+        targetTabId = mapped;
+      }
     }
-    hilog.info(DOMAIN, TAG, 'engine url -> %{public}s (session=%{public}s)', this.geckoUrl, this.geckoSession);
-    setTimeout(() => {
-      this.refreshHistoryState();
-    }, 600);
+    const isActive: boolean = targetTabId === activeTabId && this.isGeckoEventForActiveSession();
+    if (isActive) {
+      this.currentUrl = this.geckoUrl;
+      this.stopLoadWatchdog();
+    }
+    // Update the owning tab model even when it is in the background, otherwise
+    // its saved URL would go stale and restoring would lose what that tab showed.
+    if (targetTabId.length > 0) {
+      this.viewModel.setUrl(targetTabId, this.geckoUrl);
+    }
+    hilog.info(DOMAIN, TAG, 'engine url -> %{public}s (session=%{public}s active=%{public}s)',
+      this.geckoUrl, this.geckoSession, isActive ? 'yes' : 'no');
+    if (isActive) {
+      setTimeout(() => {
+        this.refreshHistoryState();
+      }, 600);
+    }
   }
 
   /** Real page title from the engine keeps the tab chip and header in sync. */
@@ -608,6 +698,9 @@ struct BrowserPage {
       if (event.title.length === 0) {
         return;
       }
+      if (this.pendingRestore !== undefined && !this.restoreApplied && event.session !== '__scroll__') {
+        this.applyPendingRestore();
+      }
       this.currentTitle = event.title;
     this.stopLoadWatchdog();
       // Resolve the tab that owns this engine session, falling back to active.
@@ -620,7 +713,7 @@ struct BrowserPage {
         }
       }
       if (tabId.length > 0) {
-        this.viewModel.markLoaded(tabId, event.title);
+        this.viewModel.setTitle(tabId, event.title);
         hilog.info(DOMAIN, TAG, 'title applied tab=%{public}s title=%{public}s seq=%{public}d',
           tabId, event.title, event.seq);
         this.syncTabs();
@@ -632,6 +725,16 @@ struct BrowserPage {
 
   /** Creates a tab + engine session for a URL requested by the chrome menu. */
   private openUrlInNewTab(url: string): void {
+    if (url.startsWith('//')) {
+      url = 'https:' + url;
+    }
+    const nowTs: number = Date.now();
+    if (url === this.lastNewTabUrl && nowTs - this.lastNewTabAt < 800) {
+      hilog.info(0x3000, "Fenwing", "LOG: dedupe new tab %{public}s", url);
+      return;
+    }
+    this.lastNewTabUrl = url;
+    this.lastNewTabAt = nowTs;
     if (url.length === 0) {
       return;
     }
@@ -639,7 +742,7 @@ struct BrowserPage {
     const engineIndex: number = this.nextEngineIndex++;
     this.bindEngineSession(created.id, engineIndex);
     this.viewModel.activateTab(created.id);
-    GeckoViewBoot.createSession(engineIndex, url);
+    hilog.info(0x3000, "Fenwing", "LOG: createSession(url=%{public}s)", url); GeckoViewBoot.createSession(engineIndex, url);
     GeckoViewBoot.switchToSession(engineIndex);
     this.viewModel.navigate(created.id, url);
     this.pushHistory(created.id, url);
@@ -710,12 +813,96 @@ struct BrowserPage {
     this.navigate(url);
   }
 
+  /** Progress can keep oscillating on SPAs (subresource loads); hide the bar
+   *  shortly after it reaches 100 even if the engine never emits a stop. */
+  private armProgressStall(): void {
+    if (this.progressStallTimer >= 0) {
+      clearTimeout(this.progressStallTimer);
+    }
+    this.progressStallTimer = setTimeout(() => {
+      this.progressStallTimer = -1;
+      this.progressBarVisible = false;
+      this.progressCooldownUntil = Date.now() + 4000;
+    }, 2000);
+  }
+
+  private hideProgressBar(cooldownMs: number): void {
+    this.progressBarVisible = false;
+    this.progressCooldownUntil = Date.now() + cooldownMs;
+    if (this.progressStallTimer >= 0) {
+      clearTimeout(this.progressStallTimer);
+      this.progressStallTimer = -1;
+    }
+  }
+
+  private onGeckoProgressChanged(): void {
+    if (!this.loading) {
+      this.progressDisplay = 0;
+      return;
+    }
+    this.armProgressStall();
+    // SPA pages report progress for subresources, so values jump backwards;
+    // only grow the bar, never animate it back to 0 (avoids visible flashing).
+    if (this.geckoProgress > this.progressPending) {
+      this.progressPending = this.geckoProgress;
+    }
+    // Throttle UI updates: progress events can arrive hundreds of times
+    // per second while a page loads, causing the bar to repaint/flicker.
+    if (this.progressTickTimer < 0) {
+      this.progressTickTimer = setTimeout(() => {
+        this.progressTickTimer = -1;
+        if (this.progressPending > this.progressDisplay) {
+          this.progressDisplay = this.progressPending;
+          hilog.info(0x3000, 'Fenwing', 'PROGRESS %{public}d loading=%{public}s', this.progressDisplay, `${this.loading}`);
+        }
+      }, 120);
+    }
+    if (this.geckoProgress >= 100) {
+      if (this.progressHideTimer >= 0) {
+        clearTimeout(this.progressHideTimer);
+      }
+      this.progressHideTimer = setTimeout(() => {
+        this.progressHideTimer = -1;
+        if (this.geckoProgress >= 100) {
+          this.loading = false;
+          this.hideProgressBar(3000);
+          this.stopLoadWatchdog();
+        }
+      }, 600);
+    }
+  }
+
   private onGeckoPageLoadChanged(): void {
     this.loading = this.geckoPageLoad === 'start';
+    hilog.info(0x3000, 'Fenwing', 'LOADSTATE %{public}s', this.geckoPageLoad);
+    const activeTabId: string = this.viewModel.getActiveTabId();
+    if (activeTabId.length > 0) {
+      if (this.loading) {
+        this.viewModel.markLoading(activeTabId);
+      } else {
+        this.viewModel.markStopped(activeTabId);
+      }
+    }
     if (this.loading) {
+      if (this.progressHideTimer >= 0) {
+        clearTimeout(this.progressHideTimer);
+        this.progressHideTimer = -1;
+      }
+      // Only show the bar for genuine navigations; repeated internal loads
+      // (iframes/SPA polling) right after a finished load are ignored.
+      if (Date.now() >= this.progressCooldownUntil) {
+        this.progressBarVisible = true;
+        this.armProgressStall();
+      }
       this.loadError = '';
       this.startLoadWatchdog();
     } else {
+      this.progressDisplay = 0;
+      this.hideProgressBar(1500);
+      if (this.progressHideTimer >= 0) {
+        clearTimeout(this.progressHideTimer);
+        this.progressHideTimer = -1;
+      }
       this.stopLoadWatchdog();
       this.refreshHistoryState();
       this.recordEngineHistory();
@@ -870,19 +1057,65 @@ struct BrowserPage {
       this.pushHistory(created.id, tab.url);
       this.viewModel.markLoaded(created.id, tab.title);
       restoredIds.push(created.id);
-      if (engineIndex > 0) {
-        GeckoViewBoot.createSession(engineIndex, tab.url);
-      }
+      // Engine sessions are created later in applyPendingRestore(), once the
+      // chrome TabManager is ready. Creating them here raced startup and the
+      // calls were silently dropped (restored tabs stayed blank).
     }
     const activeIndex: number = Math.min(Math.max(saved.activeIndex, 0), restoredIds.length - 1);
     this.viewModel.activateTab(restoredIds[activeIndex]);
-    if (activeIndex > 0) {
-      GeckoViewBoot.switchToSession(activeIndex);
-    } else {
-      GeckoViewBoot.loadUrlForSession(0, saved.tabs[0].url);
+    this.pendingRestore = saved;
+    this.pendingRestoreIds = restoredIds;
+    this.pendingRestoreActive = activeIndex;
+    this.restoreApplied = false;
+    if (this.pendingRestoreTimer >= 0) {
+      clearTimeout(this.pendingRestoreTimer);
     }
-    GeckoViewBoot.forceRepaint();
+    // Normally applied as soon as the first real title arrives (chrome ready);
+    // timer is only a fallback if the initial page never reports a title.
+    this.pendingRestoreTimer = setTimeout(() => {
+      this.pendingRestoreTimer = -1;
+      this.applyPendingRestore();
+    }, 5000);
     this.syncTabs();
+  }
+
+  /** Recreates native engine sessions once geckoview.js TabManager is ready. */
+  private applyPendingRestore(): void {
+    if (this.restoreApplied || this.pendingRestore === undefined) {
+      return;
+    }
+    const saved: SavedSession = this.pendingRestore;
+    if (saved.tabs.length === 0 || this.pendingRestoreIds.length !== saved.tabs.length) {
+      return;
+    }
+    this.restoreApplied = true;
+    if (this.pendingRestoreTimer >= 0) {
+      clearTimeout(this.pendingRestoreTimer);
+      this.pendingRestoreTimer = -1;
+    }
+    try {
+      // Engine 0 exists from chrome startup. Load its saved page (the startup
+      // default example.com otherwise remains) and recreate extra tabs.
+      for (let i = 1; i < saved.tabs.length; i++) {
+        hilog.info(DOMAIN, TAG, 'restore apply createSession idx=%{public}d url=%{public}s', i, saved.tabs[i].url);
+        GeckoViewBoot.createSession(i, saved.tabs[i].url);
+      }
+      const firstUrl: string = saved.tabs[0].url;
+      if (firstUrl.length > 0) {
+        hilog.info(DOMAIN, TAG, 'restore apply load idx=0 url=%{public}s', firstUrl);
+        GeckoViewBoot.loadUrlForSession(0, firstUrl);
+      }
+      if (this.pendingRestoreActive > 0) {
+        hilog.info(DOMAIN, TAG, 'restore apply switch idx=%{public}d', this.pendingRestoreActive);
+        GeckoViewBoot.switchToSession(this.pendingRestoreActive);
+      }
+      GeckoViewBoot.forceRepaint();
+      this.startLoadWatchdog();
+      this.syncTabs();
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'restore apply failed: %{public}s', JSON.stringify(error));
+      this.restoreApplied = false;
+    }
   }
 
   private scheduleSessionSave(): void {
@@ -895,6 +1128,10 @@ struct BrowserPage {
   }
 
   private persistSession(): void {
+    if (this.privateMode || this.viewModel.isPrivateMode()) {
+      // Never persist private-mode URLs into the normal saved session.
+      return;
+    }
     try {
       const models = this.viewModel.snapshot();
       if (models.length === 0) {
@@ -941,6 +1178,16 @@ struct BrowserPage {
     }
   }
 
+  private submitWebInput(): void {
+    const text: string = this.inputTextValue;
+    if (text.length > 0) {
+      GeckoViewBoot.insertText(text);
+    }
+    GeckoViewBoot.key(0, 66, 0);
+    GeckoViewBoot.key(1, 66, 0);
+    this.inputVisible = false;
+  }
+
   private retryLoad(): void {
     this.loadError = '';
     const engineIndex: number | undefined = this.activeEngineIndex();
@@ -974,6 +1221,8 @@ struct BrowserPage {
 
   private async navigate(input: string): Promise<void> {
     const resolved: string = TabViewModel.normalizeInput(input, this.searchEngine);
+    hilog.info(DOMAIN, TAG, 'navigate request input=%{public}s resolved=%{public}s ready=%{public}s active=%{public}s',
+      input, resolved, this.engineRenderReady ? 'yes' : 'no', this.viewModel.getActiveTabId());
     let tabId: string = this.viewModel.getActiveTabId();
     if (tabId.length === 0) {
       const created = this.viewModel.createTab(resolved);
@@ -981,7 +1230,7 @@ struct BrowserPage {
       const engineIndex: number = this.nextEngineIndex++;
       this.bindEngineSession(tabId, engineIndex);
       if (this.engineRenderReady) {
-        GeckoViewBoot.createSession(engineIndex, resolved);
+        hilog.info(0x3000, "Fenwing", "LOG: createSession(resolved=%{public}s)", resolved); GeckoViewBoot.createSession(engineIndex, resolved);
         GeckoViewBoot.switchToSession(engineIndex);
         this.repaintSoon();
       }
@@ -994,8 +1243,10 @@ struct BrowserPage {
       try {
         const engineIndex: number | undefined = this.engineIndexOfTab(tabId);
         if (engineIndex !== undefined) {
+          hilog.info(DOMAIN, TAG, 'navigate loadUrlForSession idx=%{public}d url=%{public}s', engineIndex, resolved);
           GeckoViewBoot.loadUrlForSession(engineIndex, resolved);
         } else {
+          hilog.warn(DOMAIN, TAG, 'navigate no engine mapping for tab=%{public}s, falling back to loadUrl', tabId);
           GeckoViewBoot.loadUrl(resolved);
         }
         this.pushHistory(tabId, resolved);
@@ -1104,12 +1355,108 @@ struct BrowserPage {
       this.contextRef.startAbility({
         action: 'ohos.want.action.viewData',
         uri: uri,
-        type: mime
+        type: mime,
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+      }).then(() => {
+        this.statusMessage = '已请求系统应用打开下载文件。';
       }).catch((error: Object) => {
         hilog.warn(DOMAIN, TAG, 'open download failed');
+        this.statusMessage = '没有可用的查看器，可使用“导出”保存到系统位置。';
       });
     } catch (error) {
       hilog.warn(DOMAIN, TAG, 'open download error');
+      this.statusMessage = '打开下载文件失败，可使用“导出”。';
+    }
+  }
+
+  /** Opens a completed download inside a new Fenwing tab using Gecko's own
+   *  renderer (text/images/PDF etc). This is reliable on this device where the
+   *  system default handler for text/plain is an office app that opens blank. */
+  private viewDownload(id: string): void {
+    let path: string = '';
+    for (const record of this.downloadRecords) {
+      if (record.id === id) {
+        path = record.localPath;
+        break;
+      }
+    }
+    if (path.length === 0) {
+      this.statusMessage = '下载文件不存在。';
+      return;
+    }
+    let fileUrl: string = path;
+    if (!fileUrl.startsWith('file://')) {
+      fileUrl = 'file://' + encodeURI(path);
+    }
+    this.activePanel = PANEL_NONE;
+    this.openUrlInNewTab(fileUrl);
+    this.statusMessage = '已在新标签页打开下载文件。';
+  }
+
+  /** Copies a completed download from the app sandbox to a user-chosen
+   *  system location through DocumentViewPicker.save (另存为/导出). */
+  private async exportDownload(id: string): Promise<void> {
+    const context = this.contextRef;
+    if (context === undefined) {
+      return;
+    }
+    let record: DownloadRecord | undefined = undefined;
+    for (let i = 0; i < this.downloadRecords.length; i++) {
+      if (this.downloadRecords[i].id === id) {
+        record = this.downloadRecords[i];
+        break;
+      }
+    }
+    if (record === undefined || record.localPath.length === 0) {
+      this.statusMessage = '该下载没有可导出的文件。';
+      return;
+    }
+    let name: string = record.fileName;
+    if (name.length === 0) {
+      const slash: number = record.localPath.lastIndexOf('/');
+      name = slash >= 0 ? record.localPath.substring(slash + 1) : record.localPath;
+    }
+    if (name.length === 0) {
+      name = 'download.bin';
+    }
+    let src: p1fs.File | undefined = undefined;
+    let dst: p1fs.File | undefined = undefined;
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [name];
+      const documentPicker = new picker.DocumentViewPicker(context);
+      const uris: Array<string> = await documentPicker.save(options);
+      if (uris.length === 0) {
+        this.statusMessage = '已取消导出。';
+        return;
+      }
+      src = p1fs.openSync(record.localPath, p1fs.OpenMode.READ_ONLY);
+      dst = p1fs.openSync(uris[0], p1fs.OpenMode.READ_WRITE | p1fs.OpenMode.CREATE | p1fs.OpenMode.TRUNC);
+      const buf = new ArrayBuffer(262144);
+      let copied: number = 0;
+      let read: number = 0;
+      while ((read = p1fs.readSync(src.fd, buf)) > 0) {
+        p1fs.writeSync(dst.fd, buf.slice(0, read));
+        copied += read;
+      }
+      this.statusMessage = `已导出 ${name}（${copied} 字节）。`;
+      hilog.info(DOMAIN, TAG, 'download exported bytes=%{public}d', copied);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'export download failed');
+      this.statusMessage = '导出失败或已取消。';
+    } finally {
+      if (src !== undefined) {
+        try {
+          p1fs.closeSync(src);
+        } catch (closeError) {
+        }
+      }
+      if (dst !== undefined) {
+        try {
+          p1fs.closeSync(dst);
+        } catch (closeError) {
+        }
+      }
     }
   }
 
@@ -1165,7 +1512,7 @@ struct BrowserPage {
     this.privateMode = !this.privateMode;
     this.viewModel.setPrivateMode(this.privateMode);
     this.refreshPanels();
-    this.statusMessage = this.privateMode ? '已进入隐私模式：不写历史与书签，退出时清理会话。' : '已退出隐私模式。';
+    this.statusMessage = this.privateMode ? '已进入隐私模式：不写历史、书签、下载记录，也不保存标签会话。' : '已退出隐私模式。';
   }
 
   private openPanel(panel: string): void {
@@ -1307,14 +1654,14 @@ struct BrowserPage {
       }
 
 
-      if (this.loading) {
+      if (this.loading && this.progressBarVisible) {
         Stack({ alignContent: Alignment.Start }) {
           Row()
             .width('100%')
             .height(4)
             .backgroundColor('#2A2A3A')
           Row()
-            .width(`${Math.max(6, this.geckoProgress)}%`)
+            .width(`${Math.max(6, this.progressDisplay)}%`)
             .height(4)
             .backgroundColor('#4C6FFF')
             .borderRadius(2)
@@ -1472,6 +1819,43 @@ struct BrowserPage {
           .hitTestBehavior(HitTestMode.Transparent)
         }
 
+        if (this.inputVisible) {
+          Column({ space: 8 }) {
+            Text('\u7f51\u9875\u8f93\u5165')
+              .fontSize(14)
+              .fontColor('#E6E6F0')
+            TextInput({ text: this.inputTextValue })
+              .height(36)
+              .fontSize(14)
+              .backgroundColor('#12121A')
+              .fontColor('#FFFFFF')
+              .onChange((value: string) => {
+                this.inputTextValue = value;
+              })
+            Row({ space: 8 }) {
+              Button('\u786e\u5b9a')
+                .fontSize(13)
+                .backgroundColor('#4C6FFF')
+                .fontColor('#FFFFFF')
+                .onClick(() => {
+                  this.submitWebInput();
+                })
+              Button('\u53d6\u6d88')
+                .fontSize(13)
+                .backgroundColor('#2A2A3A')
+                .fontColor('#E6E6F0')
+                .onClick(() => {
+                  this.inputVisible = false;
+                })
+            }
+          }
+          .width(340)
+          .padding(12)
+          .backgroundColor('#1C1C26')
+          .borderRadius(10)
+          .position({ x: 80, y: 140 })
+        }
+
         if (this.loadError.length > 0) {
           Column({ space: 14 }) {
             Text('页面加载失败')
@@ -1605,6 +1989,15 @@ struct BrowserPage {
             .onClick(() => {
               this.findVisible = !this.findVisible;
             })
+          Button('\u8f93\u5165')
+            .fontSize(11)
+            .height(26)
+            .backgroundColor('#1C1C26')
+            .fontColor('#C8C8DC')
+            .borderRadius(6)
+            .onClick(() => {
+              this.inputVisible = true;
+            })
           Button('−')
             .fontSize(14)
             .width(30)
@@ -1679,7 +2072,7 @@ struct BrowserPage {
           this.bindEngineSession(created.id, engineIndex);
           const engineUrl: string = modelUrl === 'about:newtab' ? 'https://example.org/' : modelUrl;
           this.pushHistory(created.id, engineUrl);
-          GeckoViewBoot.createSession(engineIndex, engineUrl);
+          hilog.info(0x3000, "Fenwing", "LOG: createSession(engineUrl=%{public}s)", engineUrl); GeckoViewBoot.createSession(engineIndex, engineUrl);
           GeckoViewBoot.switchToSession(engineIndex);
           this.repaintSoon();
           this.dismissKeyboard();
@@ -1739,7 +2132,10 @@ struct BrowserPage {
               this.retryDownload(id);
             },
             onOpen: (id: string) => {
-              this.openDownload(id);
+              this.viewDownload(id);
+            },
+            onExport: (id: string) => {
+              this.exportDownload(id);
             },
             onClear: () => {
               this.clearDownloads();

@@ -187,6 +187,7 @@ export class GeckoService {
    * always reports UNSUPPORTED with an actionable message.
    */
   createSession(config: SessionConfig): void {
+    hilog.info(0x3000, "Fenwing", "LOG: GeckoService.createSession(profileId=%{public}s)", config.profileId);
     throw new GeckoError(
       GeckoErrorCode.UNSUPPORTED,
       `createSession is not available yet (profile=${config.profileId}); the Gecko embedding layer lands in M2.`,

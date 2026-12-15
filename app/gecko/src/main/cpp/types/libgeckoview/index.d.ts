@@ -25,6 +25,9 @@ export const switchToSession: (sessionId: number) => void;
 export const closeSession: (sessionId: number) => void;
 export const loadURLForSession: (sessionId: number, url: string) => void;
 export const forceRepaint: () => void;
+export const resizeSurface: (width: number, height: number) => void;
+export const sendEnterKey: (enterKeyType?: number) => void;
+export const chromeJSCall: (method: string, arg?: string) => string;
 
 // Per-session navigation / history.
 export const goBackForSession: (sessionId: number) => void;

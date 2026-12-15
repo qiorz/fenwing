@@ -14,6 +14,12 @@ export struct AddressBar {
   @Prop privateMode: boolean = false;
 
   @State private draft: string = '';
+  // OHOS fix: engine URL/title events and tab syncs can update the url prop at
+  // any time (redirects, SPA history updates, background tabs). Never overwrite
+  // a URL/search the user is currently typing in the address bar, otherwise
+  // "前往"/Enter would submit the old page URL again and appear to do nothing.
+  private isEditing: boolean = false;
+  private blurTimer: number = -1;
 
   onNavigate: (input: string) => void = () => {
   };
@@ -33,7 +39,17 @@ export struct AddressBar {
   }
 
   onUrlChanged(): void {
-    this.draft = this.url;
+    if (!this.isEditing) {
+      this.draft = this.url;
+    }
+  }
+
+  /** Dismiss the soft keyboard after the address is submitted. */
+  private hideIme(): void {
+    try {
+      this.getUIContext().getFocusController().clearFocus();
+    } catch (error) {
+    }
   }
 
   @Builder
@@ -103,13 +119,38 @@ export struct AddressBar {
         .fontSize(14)
         .layoutWeight(1)
         .enterKeyType(EnterKeyType.Go)
+        .onFocus(() => {
+          if (this.blurTimer >= 0) {
+            clearTimeout(this.blurTimer);
+            this.blurTimer = -1;
+          }
+          this.isEditing = true;
+        })
+        .onBlur(() => {
+          // Delay leaving edit mode so a tap on 前往/Enter can read the draft
+          // even if the TextInput reports blur just before the button click.
+          if (this.blurTimer >= 0) {
+            clearTimeout(this.blurTimer);
+          }
+          this.blurTimer = setTimeout(() => {
+            this.isEditing = false;
+            this.blurTimer = -1;
+          }, 250);
+        })
         .onChange((value: string) => {
           this.draft = value;
           this.onInput(value);
         })
         .onSubmit(() => {
+          const target: string = this.draft;
+          if (this.blurTimer >= 0) {
+            clearTimeout(this.blurTimer);
+            this.blurTimer = -1;
+          }
+          this.isEditing = false;
           this.onInput('');
-          this.onNavigate(this.draft);
+          this.onNavigate(target);
+          this.hideIme();
         })
 
       Button('前往')
@@ -121,7 +162,14 @@ export struct AddressBar {
         .fontColor('#FFFFFF')
         .borderRadius(6)
         .onClick(() => {
-          this.onNavigate(this.draft);
+          const target: string = this.draft;
+          if (this.blurTimer >= 0) {
+            clearTimeout(this.blurTimer);
+            this.blurTimer = -1;
+          }
+          this.isEditing = false;
+          this.onNavigate(target);
+          this.hideIme();
         })
     }
     .width('100%')

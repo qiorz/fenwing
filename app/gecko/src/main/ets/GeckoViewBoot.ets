@@ -176,6 +176,28 @@ export class GeckoViewBoot {
   static forceRepaint(): void {
     geckoview.forceRepaint();
   }
+  /** keyboard/window resize: push new surface pixel size to Gecko. */
+  /** Forward the IME enter/action key to the web page (form submit / search). */
+  /** Dev-only: call chrome-side OHOSChromeBridge methods (e.g. evalContent). */
+  static chromeJSCall(method: string, arg: string = ''): string {
+    try {
+      return geckoview.chromeJSCall(method, arg);
+    } catch (error) {
+      hilog.warn(DOMAIN, TAG, 'chromeJSCall failed: %{public}s', JSON.stringify(error));
+      return '';
+    }
+  }
+
+  static sendEnterKey(enterKeyType: number = 0): void {
+    hilog.info(DOMAIN, TAG, 'sendEnterKey type=%{public}d', enterKeyType);
+    geckoview.sendEnterKey(enterKeyType);
+  }
+
+  static resizeSurface(width: number, height: number): void {
+    hilog.info(DOMAIN, TAG, 'resizeSurface %{public}dx%{public}d', width, height);
+    geckoview.resizeSurface(width, height);
+  }
+
 
   static goBackForSession(sessionId: number): void {
     hilog.info(DOMAIN, TAG, 'goBack session=%{public}d', sessionId);

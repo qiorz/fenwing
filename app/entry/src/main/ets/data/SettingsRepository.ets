@@ -56,7 +56,12 @@ export class SettingsRepository {
   }
 
   getSearchEngine(): string {
-    return this.requireStore().getSync(SettingsKeys.SEARCH_ENGINE, 'DuckDuckGo') as string;
+    const stored: string = this.requireStore().getSync(SettingsKeys.SEARCH_ENGINE, 'Bing') as string;
+    // Older builds stored the unimplemented DuckDuckGo placeholder by default.
+    if (stored.length === 0 || stored === 'DuckDuckGo') {
+      return 'Bing';
+    }
+    return stored;
   }
 
   getUserAgentMode(): string {
@@ -164,7 +169,7 @@ export class SettingsRepository {
       SettingsKeys.DOWNLOAD_DIR,
       SettingsKeys.ENGINE_LOG_LEVEL
     ];
-    const defaults: Array<preferences.ValueType> = ['DuckDuckGo', 'about:home', true, true, true, false, 'dark', '', 'info'];
+    const defaults: Array<preferences.ValueType> = ['Bing', 'about:home', true, true, true, false, 'dark', '', 'info'];
     for (let index = 0; index < keys.length; index++) {
       const entry = new SettingEntry();
       entry.key = keys[index];

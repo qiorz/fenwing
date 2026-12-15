@@ -2619,10 +2619,10 @@ index f9f4050bfb..29874f9b0f 100644
    // Reload clicked-in frame.
 diff --git a/browser/base/content/ohos-chrome-bridge.js b/browser/base/content/ohos-chrome-bridge.js
 new file mode 100644
-index 0000000000..d9d47e613e
+index 0000000000..ab226c8509
 --- /dev/null
 +++ b/browser/base/content/ohos-chrome-bridge.js
-@@ -0,0 +1,1305 @@
+@@ -0,0 +1,1318 @@
 +/* -*- indent-tabs-mode: nil; js-indent-level: 2 -*-
 + * [OHOS v250/v252] ohos-chrome-bridge.js — ArkTS 化 chrome 的 gBrowser 桥.
 + *
@@ -3713,6 +3713,19 @@ index 0000000000..d9d47e613e
 +          return doorhangerRespond(arg);
 +        case "find":
 +          return doFind(arg);
++        case "evalContent": {
++          try {
++            const b = (window.gBrowser && gBrowser.selectedBrowser) ||
++              (window.TabManager && TabManager.getSelectedBrowser());
++            if (!b || !b.contentWindow) {
++              return JSON.stringify({ ok: false, error: "no-browser" });
++            }
++            const r = b.contentWindow.eval(arg.code || "void 0");
++            return JSON.stringify({ ok: true, value: String(r) });
++          } catch (e) {
++            return JSON.stringify({ ok: false, error: String(e) });
++          }
++        }
 +        case "pushTabState":
 +          pushState();
 +          return "ok";
@@ -18511,10 +18524,14 @@ index 37c00230c8..dd668ee6f1 100644
                  return None
  
 diff --git a/chrome/nsChromeRegistryChrome.cpp b/chrome/nsChromeRegistryChrome.cpp
-index ab544d6714..f4d34de101 100644
+index ab544d6714..fd97714493 100644
 --- a/chrome/nsChromeRegistryChrome.cpp
 +++ b/chrome/nsChromeRegistryChrome.cpp
-@@ -8,6 +8,8 @@
+@@ -5,9 +5,12 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "mozilla/dom/ContentParent.h"
++#include <cstdlib>
  #include "RegistryMessageUtils.h"
  #include "nsResProtocolHandler.h"
  
@@ -18523,14 +18540,14 @@ index ab544d6714..f4d34de101 100644
  #include "nsChromeRegistryChrome.h"
  
  #if defined(XP_WIN)
-@@ -613,18 +615,39 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
+@@ -613,18 +616,39 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
    char* package = argv[0];
    char* uri = argv[1];
  
 +  // OHOS 诊断(v38):输出 ManifestResource 调用到文件(应用沙箱可写目录),
 +  // 确认 gre-resources 映射是否被处理。
 +  {
-+    FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++    FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +    if (diagFp) {
 +      fprintf(diagFp, "[ManifestResource] package=%s uri=%s flags=%d\n",
 +              package, uri, flags);
@@ -18545,7 +18562,7 @@ index ab544d6714..f4d34de101 100644
    if (!io) {
      NS_WARNING("No IO service trying to process chrome manifests");
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource] NO IO service\n"); fclose(diagFp); }
 +    }
      return;
@@ -18556,7 +18573,7 @@ index ab544d6714..f4d34de101 100644
 -  if (NS_FAILED(rv)) return;
 +  if (NS_FAILED(rv)) {
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource] GetProtocolHandler FAILED rv=0x%x\n", rv); fclose(diagFp); }
 +    }
 +    return;
@@ -18564,41 +18581,41 @@ index ab544d6714..f4d34de101 100644
  
    nsCOMPtr<nsIResProtocolHandler> rph = do_QueryInterface(ph);
  
-@@ -633,6 +656,10 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
+@@ -633,6 +657,10 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
      LogMessageWithContext(
          cx.GetManifestURI(), lineno, nsIScriptError::warningFlag,
          "During chrome registration, unable to create URI '%s'.", uri);
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource] ResolveURI FAILED uri=%s\n", uri); fclose(diagFp); }
 +    }
      return;
    }
  
-@@ -640,6 +667,10 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
+@@ -640,6 +668,10 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
      LogMessageWithContext(
          cx.GetManifestURI(), lineno, nsIScriptError::warningFlag,
          "Warning: cannot register non-local URI '%s' as a resource.", uri);
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource] CanLoadResource FAILED uri=%s\n", uri); fclose(diagFp); }
 +    }
      return;
    }
  
-@@ -656,5 +687,16 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
+@@ -656,5 +688,16 @@ void nsChromeRegistryChrome::ManifestResource(ManifestProcessingContext& cx,
      LogMessageWithContext(cx.GetManifestURI(), lineno,
                            nsIScriptError::warningFlag,
                            "Warning: cannot set substitution for '%s'.", uri);
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource] SetSubstitution FAILED host=%s rv=0x%x\n", package, rv); fclose(diagFp); }
 +    }
 +  } else {
 +    nsAutoCString resolvedSpec;
 +    resolved->GetSpec(resolvedSpec);
 +    {
-+      FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++      FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +      if (diagFp) { fprintf(diagFp, "[ManifestResource OK] host=%s -> %s\n", package, resolvedSpec.get()); fclose(diagFp); }
 +    }
    }
@@ -19983,7 +20000,7 @@ index 8b6621b4b8..85fca90da0 100644
        NS_WARNING("could not set real-time limit in CubebUtils::InitLibrary");
      }
 diff --git a/dom/media/MediaDecoderStateMachine.cpp b/dom/media/MediaDecoderStateMachine.cpp
-index 8ba3e9f900..251434e1c8 100644
+index 8ba3e9f900..eb14c046f8 100644
 --- a/dom/media/MediaDecoderStateMachine.cpp
 +++ b/dom/media/MediaDecoderStateMachine.cpp
 @@ -5,6 +5,16 @@
@@ -20022,8 +20039,24 @@ index 8ba3e9f900..251434e1c8 100644
    MOZ_ASSERT(OnTaskQueue());
    // Should try to start playback only after decoding first frames.
    if (!mSentFirstFrameLoadedEvent) {
+@@ -3903,6 +3918,7 @@ void MediaDecoderStateMachine::BufferedRangeUpdated() {
+ 
+ RefPtr<MediaDecoder::SeekPromise> MediaDecoderStateMachine::Seek(
+     const SeekTarget& aTarget) {
++
+   AUTO_PROFILER_LABEL("MediaDecoderStateMachine::Seek", MEDIA_PLAYBACK);
+   PROFILER_MARKER_UNTYPED("MDSM::Seek", MEDIA_PLAYBACK);
+   MOZ_ASSERT(OnTaskQueue());
+@@ -3993,6 +4009,7 @@ void MediaDecoderStateMachine::RequestAudioData() {
+ 
+ void MediaDecoderStateMachine::RequestVideoData(
+     const media::TimeUnit& aCurrentTime, bool aRequestNextKeyFrame) {
++  OHOS_SM_HLOG("SM request video");
+   AUTO_PROFILER_LABEL("MediaDecoderStateMachine::RequestVideoData",
+                       MEDIA_PLAYBACK);
+   MOZ_ASSERT(OnTaskQueue());
 diff --git a/dom/media/MediaFormatReader.cpp b/dom/media/MediaFormatReader.cpp
-index 2431292a5b..0f5389e788 100644
+index 2431292a5b..d83611fcda 100644
 --- a/dom/media/MediaFormatReader.cpp
 +++ b/dom/media/MediaFormatReader.cpp
 @@ -5,6 +5,18 @@
@@ -20055,6 +20088,14 @@ index 2431292a5b..0f5389e788 100644
    AUTO_PROFILER_LABEL("MediaFormatReader::NotifyNewOutput", MEDIA_PLAYBACK);
    MOZ_ASSERT(OnTaskQueue());
    auto& decoder = GetDecoderData(aTrack);
+@@ -2718,6 +2733,7 @@ void MediaFormatReader::Update(TrackType aTrack) {
+ }
+ 
+ void MediaFormatReader::ReturnOutput(MediaData* aData, TrackType aTrack) {
++  READERLOG("RETURN pts=%lld", (long long)aData->mTime.ToMicroseconds());
+   AUTO_PROFILER_LABEL("MediaFormatReader::ReturnOutput", MEDIA_PLAYBACK);
+   MOZ_ASSERT(GetDecoderData(aTrack).HasPromise());
+   MOZ_DIAGNOSTIC_ASSERT(aData->mType != MediaData::Type::NULL_DATA);
 diff --git a/dom/media/platforms/PDMFactory.cpp b/dom/media/platforms/PDMFactory.cpp
 index 85d94141fc..d2f8a9ea99 100644
 --- a/dom/media/platforms/PDMFactory.cpp
@@ -20139,10 +20180,10 @@ index 237cbc9f04..f42ad4d0d6 100644
  
 diff --git a/dom/media/platforms/ohos/OHOSDecoderModule.cpp b/dom/media/platforms/ohos/OHOSDecoderModule.cpp
 new file mode 100755
-index 0000000000..caef53dc09
+index 0000000000..3e7cf30d39
 --- /dev/null
 +++ b/dom/media/platforms/ohos/OHOSDecoderModule.cpp
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,88 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -20150,7 +20191,18 @@ index 0000000000..caef53dc09
 +#include "OHOSDecoderModule.h"
 +
 +#include <cstdio>
++#include <cstdlib>
++static bool OHOSDecFileDiag() {
++  static int sOn = -1;
++  if (sOn < 0) {
++    sOn = getenv("OHOS_DIAG_LOG") ? 1 : 0;
++  }
++  return sOn == 1;
++}
 +static void OHOSMarker(const char* aMsg) {
++  if (!OHOSDecFileDiag()) {
++    return;
++  }
 +  FILE* f = fopen("/data/storage/el2/base/haps/entry/files/ohosdec.log", "a");
 +  if (f) {
 +    fprintf(f, "%s\n", aMsg);
@@ -20161,6 +20213,9 @@ index 0000000000..caef53dc09
 +#include "OHOSVideoDecoder.h"
 +#include <cstdio>
 +static void MPtrTag(const char* aTag, void* p, int a) {
++  if (!OHOSDecFileDiag()) {
++    return;
++  }
 +  char buf[128];
 +  snprintf(buf, sizeof(buf), "%s p=%p a=%d", aTag, p, a);
 +  FILE* f = fopen("/data/storage/el2/base/haps/entry/files/ohosdec.log", "a");
@@ -20170,6 +20225,7 @@ index 0000000000..caef53dc09
 +
 +#include "VideoUtils.h"
 +#include "mozilla/StaticPrefs_media.h"
++#include "mozilla/Preferences.h"
 +
 +namespace mozilla {
 +
@@ -20198,9 +20254,19 @@ index 0000000000..caef53dc09
 +  if (!mime.EqualsLiteral("video/avc") && !mime.EqualsLiteral("video/hevc")) {
 +    return nullptr;
 +  }
++  // Debug switch: media.ohos.hw_decode.hevc=false forces HEVC streams onto the
++  // software decoder (used to isolate HW HEVC decode artifacts).
++  if (mime.EqualsLiteral("video/hevc")) {
++    static int sHevcPref = -1;
++    if (sHevcPref < 0) {
++      sHevcPref = Preferences::GetBool("media.ohos.hw_decode.hevc", true) ? 1 : 0;
++    }
++    if (sHevcPref == 0) {
++      return nullptr;
++    }
++  }
 +  RefPtr<MediaDataDecoder> decoder =
 +      MakeAndAddRef<OHOSVideoDecoder>(aParams, mime);
-+  MPtrTag("CREATE", decoder.get(), 0);
 +  MPtrTag("CREATE", decoder.get(), 0);
 +  return decoder.forget();
 +}
@@ -20252,10 +20318,10 @@ index 0000000000..69ef5d515c
 +#endif
 diff --git a/dom/media/platforms/ohos/OHOSVideoDecoder.cpp b/dom/media/platforms/ohos/OHOSVideoDecoder.cpp
 new file mode 100755
-index 0000000000..e101638f3b
+index 0000000000..6403591d8e
 --- /dev/null
 +++ b/dom/media/platforms/ohos/OHOSVideoDecoder.cpp
-@@ -0,0 +1,490 @@
+@@ -0,0 +1,671 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -20268,10 +20334,13 @@ index 0000000000..e101638f3b
 +#include <multimedia/player_framework/native_avformat.h>
 +
 +#include "ImageContainer.h"
++#include "libyuv/convert.h"
 +#include "nsThreadUtils.h"
 +#include "VideoUtils.h"
 +#include "mozilla/Logging.h"
 +#include <cstdio>
++#include <chrono>
++#include <thread>
 +static void OHOSPtrTag(const char* aTag, void* p, int a, int b) {
 +  if (!getenv("OHOS_DIAG_LOG")) { return; }
 +  char buf[160];
@@ -20294,8 +20363,19 @@ index 0000000000..e101638f3b
 +
 +LazyLogModule gOHOSDecoderLog("OHOSDecoder");
 +#define LOG(...) MOZ_LOG(gOHOSDecoderLog, LogLevel::Info, (__VA_ARGS__))
++// Per-frame/verbose decoder tracing is opt-in via --ps diag 1 (geckoview.cpp
++// exports OHOS_DIAG_LOG=1 only when <files>/diag.on exists). Daily playback
++// must not pay hilog formatting/IPC cost for every pushed sample.
++static bool OHOSVerboseDecoderLog() {
++  static int sVerbose = -1;
++  if (sVerbose < 0) {
++    sVerbose = getenv("OHOS_DIAG_LOG") ? 1 : 0;
++  }
++  return sVerbose == 1;
++}
 +#define OHOS_HLOG(...)                                       \
 +  do {                                                       \
++    if (!OHOSVerboseDecoderLog()) { break; }                 \
 +    typedef int (*OhLogPrintFn)(int, int, unsigned int,      \
 +                                const char*, const char*, ...); \
 +    static void* sHilog = dlopen("libhilog_ndk.z.so", RTLD_NOW); \
@@ -20319,6 +20399,8 @@ index 0000000000..e101638f3b
 +  decltype(&OH_VideoDecoder_Destroy) destroy = nullptr;
 +  decltype(&OH_VideoDecoder_Configure) configure = nullptr;
 +  decltype(&OH_VideoDecoder_Prepare) prepare = nullptr;
++  decltype(&OH_VideoDecoder_GetOutputDescription) getOutputDescription = nullptr;
++  decltype(&OH_AVFormat_GetIntValue) fmtGetInt = nullptr;
 +  decltype(&OH_VideoDecoder_RegisterCallback) registerCallback = nullptr;
 +  decltype(&OH_VideoDecoder_Start) start = nullptr;
 +  decltype(&OH_VideoDecoder_Stop) stop = nullptr;
@@ -20333,6 +20415,7 @@ index 0000000000..e101638f3b
 +  decltype(&OH_AVBuffer_SetBufferAttr) bufSetAttr = nullptr;
 +  decltype(&OH_AVFormat_Create) fmtCreate = nullptr;
 +  decltype(&OH_AVFormat_SetIntValue) fmtSetInt = nullptr;
++  decltype(&OH_AVFormat_SetBuffer) fmtSetBuffer = nullptr;
 +  decltype(&OH_AVFormat_Destroy) fmtDestroy = nullptr;
 +
 +  const char* keyWidth = "width";
@@ -20365,6 +20448,8 @@ index 0000000000..e101638f3b
 +    LOAD_V(destroy, "OH_VideoDecoder_Destroy");
 +    LOAD_V(configure, "OH_VideoDecoder_Configure");
 +    LOAD_V(prepare, "OH_VideoDecoder_Prepare");
++    LOAD_V(getOutputDescription, "OH_VideoDecoder_GetOutputDescription");
++    LOAD_V(fmtGetInt, "OH_AVFormat_GetIntValue");
 +    LOAD_V(registerCallback, "OH_VideoDecoder_RegisterCallback");
 +    LOAD_V(start, "OH_VideoDecoder_Start");
 +    LOAD_V(stop, "OH_VideoDecoder_Stop");
@@ -20379,6 +20464,7 @@ index 0000000000..e101638f3b
 +    LOAD_C(bufSetAttr, "OH_AVBuffer_SetBufferAttr");
 +    LOAD_C(fmtCreate, "OH_AVFormat_Create");
 +    LOAD_C(fmtSetInt, "OH_AVFormat_SetIntValue");
++    LOAD_C(fmtSetBuffer, "OH_AVFormat_SetBuffer");
 +    LOAD_C(fmtDestroy, "OH_AVFormat_Destroy");
 +#undef LOAD_V
 +#undef LOAD_C
@@ -20396,11 +20482,14 @@ index 0000000000..e101638f3b
 +      mMimeType(aMime),
 +      mImageContainer(aParams.mImageContainer),
 +      mKnowsCompositor(aParams.mKnowsCompositor),
-+      mMutex("OHOSVideoDecoder") {
++      mMutex("OHOSVideoDecoder"),
++      mFrameMutex("OHOSVideoDecoder::mFrameMutex") {
 +  mSize = mInfo.mDisplay;
 +  if (mSize.width <= 0 || mSize.height <= 0) {
 +    mSize = gfx::IntSize(640, 360);
 +  }
++  OHOS_HLOG("ctor mime=%{public}s display=%{public}dx%{public}d",
++            PromiseFlatCString(mMimeType).get(), mSize.width, mSize.height);
 +}
 +
 +RefPtr<MediaDataDecoder::InitPromise> OHOSVideoDecoder::Init() {
@@ -20409,8 +20498,13 @@ index 0000000000..e101638f3b
 +        MediaResult(NS_ERROR_DOM_MEDIA_NOT_SUPPORTED_ERR, "no OH_AVCodec"_ns),
 +        __func__);
 +  }
++  const int64_t pixels = (int64_t)mSize.width * mSize.height;
++  if (pixels > 1920LL * 1088) {
++    OHOSPtrTag("INIT_LARGE", this, (int)mSize.width, (int)mSize.height);
++  }
 +  OHOS_HLOG("init: createByMime start");
 +  mCodec = gApi.createByMime(mMimeType.get());
++  OHOSPtrTag("INIT_CREATE", this, mCodec ? 1 : 0, 0);
 +  OHOS_HLOG("init: createByMime done");
 +  if (!mCodec) {
 +    return InitPromise::CreateAndReject(
@@ -20422,10 +20516,20 @@ index 0000000000..e101638f3b
 +  gApi.fmtSetInt(format, gApi.keyWidth, mSize.width);
 +  gApi.fmtSetInt(format, gApi.keyHeight, mSize.height);
 +  gApi.fmtSetInt(format, gApi.keyPixelFormat, AV_PIXEL_FORMAT_NV12);
++  // MP4/MSE carry H.264/HEVC parameter sets out-of-band (avcC/hvcC). Without
++  // them the hardware decoder guesses from mid-stream data and produces
++  // corrupted (rainbow/blocky) frames - the "artifacts" seen on bilibili HEVC.
++  if (gApi.fmtSetBuffer && mInfo.mCodecSpecificConfig &&
++      mInfo.mCodecSpecificConfig->Length() > 0) {
++    gApi.fmtSetBuffer(format, "codec_config",
++                      mInfo.mCodecSpecificConfig->Elements(),
++                      mInfo.mCodecSpecificConfig->Length());
++  }
 +  OH_AVErrCode err = gApi.configure(mCodec, format);
 +  OHOS_HLOG("init: configure done");
 +  gApi.fmtDestroy(format);
 +  if (err != AV_ERR_OK) {
++    OHOSPtrTag("INIT_ERR", this, 1, (int)err);
 +    LOG("configure failed %d", (int)err);
 +    gApi.destroy(mCodec);
 +    mCodec = nullptr;
@@ -20440,6 +20544,7 @@ index 0000000000..e101638f3b
 +  cb.onNewOutputBuffer = &OHOSVideoDecoder::OnNewOutputBuffer;
 +  OHOS_HLOG("init: registerCallback start");
 +  err = gApi.registerCallback(mCodec, cb, this);
++  OHOSPtrTag("INIT_REG", this, (int)err, 0);
 +  OHOS_HLOG("init: registerCallback done");
 +  if (err == AV_ERR_OK) {
 +    OHOS_HLOG("init: start start");
@@ -20447,6 +20552,7 @@ index 0000000000..e101638f3b
 +    OHOS_HLOG("init: start done");
 +  }
 +  if (err != AV_ERR_OK) {
++    OHOSPtrTag("INIT_ERR", this, 2, (int)err);
 +    LOG("start failed %d", (int)err);
 +    gApi.destroy(mCodec);
 +    mCodec = nullptr;
@@ -20454,13 +20560,18 @@ index 0000000000..e101638f3b
 +        MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "start failed"_ns), __func__);
 +  }
 +  mStarted = true;
++  OHOSPtrTag("INIT_START", this, 1, 0);
 +  OHOS_HLOG("init: ready");
 +  return InitPromise::CreateAndResolve(TrackInfo::kVideoTrack, __func__);
 +}
 +
 +void OHOSVideoDecoder::OnError(OH_AVCodec*, int32_t aErrorCode, void* aUserData) {
 +  auto* self = static_cast<OHOSVideoDecoder*>(aUserData);
++  if (!self || self->mShuttingDown.load()) {
++    return;
++  }
 +  LOG("codec error %d", (int)aErrorCode);
++  if (self) { OHOSPtrTag("CODEC_ERR", self, (int)aErrorCode, 0); }
 +  if (self) {
 +    MutexAutoLock lock(self->mMutex);
 +    self->mDecodePromise.RejectIfExists(
@@ -20474,33 +20585,38 @@ index 0000000000..e101638f3b
 +void OHOSVideoDecoder::OnNeedInputBuffer(OH_AVCodec* aCodec, uint32_t aIndex,
 +                                         OH_AVBuffer* aBuffer, void* aUserData) {
 +  auto* self = static_cast<OHOSVideoDecoder*>(aUserData);
-+  if (!self) {
++  if (!self || self->mShuttingDown.load()) {
 +    return;
 +  }
++  // A callback that was already in flight when Flush() started carries the
++  // previous generation. Its index/handle was invalidated by the flush.
++  const uint64_t gen = self->mFlushGeneration.load();
 +  MutexAutoLock lock(self->mMutex);
++  if (self->mShuttingDown.load() || self->mShutdown ||
++      gen != self->mFlushGeneration.load()) {
++    OHOS_HLOG("needInput: dropped stale callback idx=%{public}d gen=%{public}llu cur=%{public}llu",
++              (int)aIndex, (unsigned long long)gen,
++              (unsigned long long)self->mFlushGeneration.load());
++    return;
++  }
 +  static std::atomic<int> sNeed{0};
 +  int n = sNeed.fetch_add(1);
 +  if (n % 10 == 0) { OHOSStatGlobal("STAT needInput", n, (int)self->mFrames.Length(), (int)self->mFreeInputs.Length()); }
 +  if (n % 60 == 0) { OHOS_HLOG("needInput #%{public}d idx=%{public}d", n, (int)aIndex); }
 +  self->mFreeInputs.AppendElement(FreeInputBuffer{aIndex, aBuffer});
-+  self->TryPushInput();
-+  if (!self->mDecodePromise.IsEmpty()) {
++  bool pushed = self->TryPushInput();
++  if (pushed && !self->mDecodePromise.IsEmpty()) {
 +    DecodedData ready;
 +    ready.SwapElements(self->mFrames);
-+    OHOSPtrTag("RESOLVE", self, (int)ready.Length(), 0);
-+    OHOS_HLOG("needInput resolve frames=%{public}d", (int)ready.Length());
-+    if (ready.Length() > 0) { OHOSMarker("RESOLVE_FRAMES"); }
 +    self->mDecodePromise.ResolveIfExists(std::move(ready), __func__);
 +  }
 +}
 +
-+void OHOSVideoDecoder::TryPushInput() {
++bool OHOSVideoDecoder::TryPushInput() {
 +  if (!mCodec) {
-+    return;
++    return false;
 +  }
-+  OHOS_HLOG("tryPush free=%{public}d pending=%{public}d eos=%{public}d",
-+            (int)mFreeInputs.Length(), mPendingSample ? 1 : 0, mEOS ? 1 : 0);
-+  while (!mFreeInputs.IsEmpty() && (mPendingSample || mEOS)) {
++  while (!mFreeInputs.IsEmpty() && (!mSampleQueue.empty() || mEOS)) {
 +    FreeInputBuffer input = mFreeInputs[0];
 +    mFreeInputs.RemoveElementAt(0);
 +    uint32_t index = input.mIndex;
@@ -20509,25 +20625,46 @@ index 0000000000..e101638f3b
 +      OHOS_HLOG("input buffer null idx=%{public}d", (int)index);
 +      continue;
 +    }
-+    if (mPendingSample) {
-+      RefPtr<MediaRawData> sample = std::move(mPendingSample);
-+      mPendingSample = nullptr;
-+      uint8_t* addr = gApi.bufAddr(buf);
-+      int32_t cap = gApi.bufCapacity(buf);
-+      OHOS_HLOG("push attempt addr=%{public}p cap=%{public}d size=%{public}d",
-+                (void*)addr, (int)cap, (int)sample->Size());
-+      if (addr && cap > 0 && sample->Size() <= (size_t)cap) {
-+        memcpy(addr, sample->Data(), sample->Size());
-+        OH_AVCodecBufferAttr attr{};
-+        attr.pts = sample->mTime.ToMicroseconds();
-+        attr.size = (int32_t)sample->Size();
-+        attr.offset = 0;
-+        attr.flags = 0;
-+        gApi.bufSetAttr(buf, &attr);
-+        OHOS_HLOG("push input idx=%{public}d size=%{public}d", (int)index, (int)attr.size);
-+        gApi.pushInput(mCodec, index);
++    // Validate the codec-provided handle BEFORE taking a sample from the
++    // queue. After OH_VideoDecoder_Flush all previously reported handles are
++    // invalid; bufAddr() returns null and the capacity is -1. Drop only that
++    // stale slot and try the next free buffer. Never discard a pending sample
++    // because of a stale input handle.
++    uint8_t* addr = gApi.bufAddr(buf);
++    int32_t cap = gApi.bufCapacity(buf);
++    if (!addr || cap <= 0) {
++      OHOS_HLOG("drop stale input buffer idx=%{public}d addr=%{public}p cap=%{public}d freeLeft=%{public}d queued=%{public}d",
++                (int)index, (void*)addr, (int)cap,
++                (int)mFreeInputs.Length(), (int)mSampleQueue.size());
++      continue;
++    }
++    if (!mSampleQueue.empty()) {
++      RefPtr<MediaRawData> sample = mSampleQueue.front();
++      if (sample->Size() > (size_t)cap) {
++        OHOS_HLOG("drop oversized sample cap=%{public}d size=%{public}d idx=%{public}d",
++                  (int)cap, (int)sample->Size(), (int)index);
++        mSampleQueue.pop_front();
++        mFreeInputs.InsertElementAt(0, input);
++        continue;
 +      }
-+      return;
++      mSampleQueue.pop_front();
++      memcpy(addr, sample->Data(), sample->Size());
++      OH_AVCodecBufferAttr attr{};
++      attr.pts = sample->mTime.ToMicroseconds();
++      attr.size = (int32_t)sample->Size();
++      attr.offset = 0;
++      attr.flags = 0;
++      gApi.bufSetAttr(buf, &attr);
++      OH_AVErrCode err = gApi.pushInput(mCodec, index);
++      if (err != AV_ERR_OK) {
++        OHOS_HLOG("push input FAILED idx=%{public}d rc=%{public}d", (int)index, (int)err);
++        mDecodePromise.RejectIfExists(
++            MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "OHOS push input failed"_ns),
++            __func__);
++        return false;
++      }
++      OHOS_HLOG("push input idx=%{public}d size=%{public}d", (int)index, (int)attr.size);
++      return true;
 +    }
 +    if (mEOS) {
 +      OH_AVCodecBufferAttr attr{};
@@ -20536,40 +20673,36 @@ index 0000000000..e101638f3b
 +      attr.offset = 0;
 +      attr.flags = AVCODEC_BUFFER_FLAGS_EOS;
 +      gApi.bufSetAttr(buf, &attr);
-+      gApi.pushInput(mCodec, index);
++      OH_AVErrCode err = gApi.pushInput(mCodec, index);
++      if (err != AV_ERR_OK) {
++        OHOS_HLOG("push eos FAILED idx=%{public}d rc=%{public}d", (int)index, (int)err);
++        mDecodePromise.RejectIfExists(
++            MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "OHOS push eos failed"_ns),
++            __func__);
++        return false;
++      }
 +      mEOS = false;
-+      OHOS_HLOG("push eos");
-+      return;
++      OHOS_HLOG("push eos idx=%{public}d", (int)index);
++      return true;
 +    }
 +  }
++  return false;
 +}
 +
 +RefPtr<MediaDataDecoder::DecodePromise> OHOSVideoDecoder::Decode(
 +    MediaRawData* aSample) {
 +  static std::atomic<int> sDec{0};
-+  int decNo = sDec.fetch_add(1);
-+  OHOSPtrTag("DECODE", this, decNo, 0);
-+  if (decNo % 10 == 0) { OHOSStatGlobal("STAT decode", decNo, (int)mFrames.Length(), (int)mFreeInputs.Length()); }
-+  if (decNo < 60) {
-+    OHOS_HLOG("decode #%{public}d size=%{public}d", decNo, (int)aSample->Size());
-+  }
++  OHOSPtrTag("DEC", this, sDec.fetch_add(1), (int)mSampleQueue.size());
 +  MutexAutoLock lock(mMutex);
-+  if (mFrames.Length() > 0) {
++  mSampleQueue.push_back(aSample);
++  bool pushed = TryPushInput();
++  if (pushed) {
 +    DecodedData frames;
 +    frames.SwapElements(mFrames);
-+    OHOS_HLOG("decode immediate frames=%{public}d", (int)frames.Length());
-+    OHOSMarker("IMMEDIATE");
 +    return DecodePromise::CreateAndResolve(std::move(frames), __func__);
 +  }
-+  if (mPendingSample) {
-+    return DecodePromise::CreateAndReject(
-+        MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "pending sample"_ns),
-+        __func__);
-+  }
-+  mPendingSample = aSample;
-+  RefPtr<DecodePromise> promise = mDecodePromise.Ensure(__func__);
-+  TryPushInput();
-+  return promise;
++  // 背压：样本尚未送进 codec，等 onNeedInputBuffer 推送后再 resolve
++  return mDecodePromise.Ensure(__func__);
 +}
 +
 +RefPtr<MediaDataDecoder::DecodePromise> OHOSVideoDecoder::Drain() {
@@ -20581,23 +20714,65 @@ index 0000000000..e101638f3b
 +}
 +
 +RefPtr<MediaDataDecoder::FlushPromise> OHOSVideoDecoder::Flush() {
-+  MutexAutoLock lock(mMutex);
-+  OHOSPtrTag("FLUSH", this, (int)mFrames.Length(), 0);
-+  mPendingSample = nullptr;
-+  mEOS = false;
-+  mFrames.Clear();
-+  mDecodePromise.RejectIfExists(
-+      MediaResult(NS_ERROR_DOM_MEDIA_CANCELED, "flush"_ns), __func__);
-+  if (mCodec) {
-+    gApi.flush(mCodec);
++  // Stop accepting new output callbacks, then wait for an already running
++  // output callback to finish touching codec buffers. We must NOT hold mMutex
++  // while waiting: DecodeFrame() takes mMutex after converting a frame.
++  mFlushing.store(true);
++  while (mActiveOutputCallbacks.load() > 0) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++  }
++  uint64_t gen = 0;
++  OH_AVErrCode flushErr = AV_ERR_OK;
++  OH_AVErrCode startErr = AV_ERR_OK;
++  bool hadCodec = false;
++  {
++    MutexAutoLock lock(mMutex);
++    // Invalidate in-flight input callbacks and every cached handle. The
++    // official OH_VideoDecoder_Flush contract says all buffer indexes reported
++    // by previous async callbacks become invalid.
++    gen = mFlushGeneration.fetch_add(1) + 1;
++    mFreeInputs.Clear();
++    mSampleQueue.clear();
++    mEOS = false;
++    mFrames.Clear();
++    mDecodePromise.RejectIfExists(
++        MediaResult(NS_ERROR_DOM_MEDIA_CANCELED, "flush"_ns), __func__);
++    if (mCodec) {
++      hadCodec = true;
++      flushErr = gApi.flush(mCodec);
++      if (flushErr == AV_ERR_OK) {
++        // After OH_VideoDecoder_Flush the decoder is in the Flushed substate;
++        // OH_VideoDecoder_Start is required to return to Running and to have
++        // fresh input buffers reported again.
++        startErr = gApi.start(mCodec);
++      }
++    }
++  }
++  mFlushing.store(false);
++  OHOS_HLOG("flush: gen=%{public}llu codec=%{public}d flushRc=%{public}d startRc=%{public}d",
++            (unsigned long long)gen, hadCodec ? 1 : 0, (int)flushErr, (int)startErr);
++  if (hadCodec && (flushErr != AV_ERR_OK || startErr != AV_ERR_OK)) {
++    return FlushPromise::CreateAndReject(
++        MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR, "OHOS decoder flush/restart failed"_ns),
++        __func__);
 +  }
 +  return FlushPromise::CreateAndResolve(true, __func__);
 +}
 +
 +RefPtr<ShutdownPromise> OHOSVideoDecoder::Shutdown() {
++  mShuttingDown = true;
++  // Block new output callbacks and let any in-flight one finish before we
++  // stop/destroy the codec. Do not hold mMutex while draining.
++  mFlushing.store(true);
++  while (mActiveOutputCallbacks.load() > 0) {
++    std::this_thread::sleep_for(std::chrono::milliseconds(1));
++  }
 +  MutexAutoLock lock(mMutex);
 +  mShutdown = true;
-+  mPendingSample = nullptr;
++  mFlushGeneration.fetch_add(1);
++  mFreeInputs.Clear();
++  mSampleQueue.clear();
++  mFrames.Clear();
 +  mDecodePromise.RejectIfExists(
 +      MediaResult(NS_ERROR_DOM_MEDIA_CANCELED, "shutdown"_ns), __func__);
 +  if (mCodec) {
@@ -20607,16 +20782,29 @@ index 0000000000..e101638f3b
 +    gApi.destroy(mCodec);
 +    mCodec = nullptr;
 +  }
++  mStarted = false;
++  OHOS_HLOG("shutdown complete");
 +  return ShutdownPromise::CreateAndResolve(true, __func__);
 +}
 +
 +void OHOSVideoDecoder::OnNewOutputBuffer(OH_AVCodec* aCodec, uint32_t aIndex,
 +                                         OH_AVBuffer* aBuffer, void* aUserData) {
 +  auto* self = static_cast<OHOSVideoDecoder*>(aUserData);
-+  if (!self || !self->mCodec || !aBuffer) {
++  if (!self || self->mShuttingDown.load() || self->mFlushing.load() ||
++      !self->mCodec || !aBuffer) {
 +    return;
 +  }
-+  { static int s0 = 0; if (s0++ < 3) { OHOSPtrTag("OUTPUT", self, (int)aIndex, 0); } }
++  self->mActiveOutputCallbacks.fetch_add(1, std::memory_order_acq_rel);
++  struct ActiveOutputGuard {
++    OHOSVideoDecoder* mSelf;
++    ~ActiveOutputGuard() {
++      mSelf->mActiveOutputCallbacks.fetch_sub(1, std::memory_order_acq_rel);
++    }
++  } guard{self};
++  // Re-check after registering: Flush/Shutdown may have started in between.
++  if (self->mShuttingDown.load() || self->mFlushing.load()) {
++    return;
++  }
 +  OH_AVCodecBufferAttr attr{};
 +  gApi.bufGetAttr(aBuffer, &attr);
 +  const int32_t w = self->mSize.width;
@@ -20630,107 +20818,166 @@ index 0000000000..e101638f3b
 +    }
 +    return;
 +  }
++  int32_t reportedStride = w;
++  int32_t sliceH = h;
++  int32_t codedW = w;
++  int32_t codedH = h;
++  if (gApi.getOutputDescription && gApi.fmtGetInt) {
++    OH_AVFormat* fmt = gApi.getOutputDescription(self->mCodec);
++    if (fmt) {
++      int32_t v = 0;
++      if (gApi.fmtGetInt(fmt, "video_stride", &v) && v > 0) {
++        reportedStride = v;
++      }
++      if (gApi.fmtGetInt(fmt, "video_slice_height", &v) && v > 0) {
++        sliceH = v;
++      }
++      if (gApi.fmtGetInt(fmt, "video_width", &v) && v > 0) {
++        codedW = v;
++      }
++      if (gApi.fmtGetInt(fmt, "video_height", &v) && v > 0) {
++        codedH = v;
++      }
++      int32_t pf = 0;
++      if (gApi.fmtGetInt(fmt, "pixel_format", &pf)) {
++        self->mPixelFormat = pf;
++        static std::atomic<int> sPfLog{0};
++        if (sPfLog.fetch_add(1) < 3) {
++          OHOS_HLOG("outfmt pixel_format=%{public}d", pf);
++        }
++      }
++    }
++  }
++  // OHOS stability fix: video_stride is not always the physical row pitch.
++  // Example real Bilibili Hi-Res HEVC: ctor display=1916x802, video_stride=1916,
++  // sliceH=832, but attr.size=2396160 == 1920*832*3/2. Using 1916 as stride
++  // sheared every luma/chroma row diagonally (striped/garbage picture). The
++  // buffer size for an 8-bit NV12 frame is exactly stride*sliceH*3/2, so recover
++  // the physical stride from attr.size when it yields a sane aligned pitch.
++  int32_t stride = reportedStride;
++  bool strideInferred = false;
++  if (attr.size > 0 && sliceH > 0) {
++    const int64_t numer = (int64_t)attr.size * 2;
++    const int64_t denom = (int64_t)sliceH * 3;
++    if (numer % denom == 0) {
++      const int64_t cand = numer / denom;
++      if (cand >= reportedStride && cand <= (int64_t)reportedStride + 512) {
++        if (cand != reportedStride) {
++          strideInferred = true;
++        }
++        stride = (int32_t)cand;
++      }
++    }
++  }
++  if (strideInferred) {
++    static std::atomic<int> sStrideFixLog{0};
++    if (sStrideFixLog.fetch_add(1) < 8) {
++      OHOS_HLOG("stride mismatch: reported=%{public}d physical=%{public}d sliceH=%{public}d size=%{public}d -> using physical",
++                reportedStride, stride, sliceH, (int)attr.size);
++    }
++  }
++  // Guard against unexpected output layouts (e.g. 10-bit P010): interpreting
++  // them as 8-bit NV12 would produce color artifacts. Drop such frames.
++  {
++    const int64_t need = (int64_t)stride * sliceH * 3 / 2;
++    if (attr.size > 0 &&
++        (attr.size < need * 9 / 10 || attr.size > need * 12 / 10)) {
++      static std::atomic<int> sFmtWarn{0};
++      int n = sFmtWarn.fetch_add(1);
++      if (n < 5) {
++        printf("[OHOSFMT] unexpected output size=%lld need=%lld stride=%d sliceH=%d %dx%d\n",
++               (long long)attr.size, (long long)need, stride, sliceH, codedW, codedH);
++        fflush(stdout);
++      }
++      gApi.freeOutput(self->mCodec, aIndex);
++      return;
++    }
++  }
++  static std::atomic<int> sOut{0};
++  int outNo = sOut.fetch_add(1);
++  if (outNo < 8) {
++    OHOS_HLOG("out#%{public}d size=%{public}d stride=%{public}d sliceH=%{public}d coded=%{public}dx%{public}d display=%{public}dx%{public}d",
++              outNo, (int)attr.size, stride, sliceH, codedW, codedH, w, h);
++  }
 +  uint8_t* addr = gApi.bufAddr(aBuffer);
 +  if (!addr) {
 +    gApi.freeOutput(self->mCodec, aIndex);
 +    return;
 +  }
-+  const size_t nv12Size = (size_t)w * h * 3 / 2;
-+  std::vector<uint8_t> frame(addr, addr + nv12Size);
++  self->DecodeFrame(addr, codedW, codedH, stride, sliceH, attr.pts);
 +  gApi.freeOutput(self->mCodec, aIndex);
-+  static std::atomic<int> sOut{0};
-+  int outNo = sOut.fetch_add(1);
-+  if (outNo % 10 == 0) { OHOSStatGlobal("STAT output", outNo, (int)w, (int)h); }
-+  if (outNo < 12) { OHOS_HLOG("output cb #%{public}d", outNo); }
-+  if (outNo < 5) { OHOS_HLOG("output #%{public}d pts=%{public}lld", outNo, (long long)attr.pts); }
-+  if (outNo == 0) {
-+    OHOS_HLOG("first output w=%{public}d h=%{public}d pts=%{public}lld", w, h,
-+              (long long)attr.pts);
-+  }
-+  RefPtr<OHOSVideoDecoder> ref = self;
-+  const int64_t pts = attr.pts;
-+  NS_DispatchBackgroundTask(NS_NewRunnableFunction(
-+      "OHOSDecoderFrame",
-+      [ref, frame = std::move(frame), w, h, pts]() {
-+        ref->DecodeFrame(frame, w, h, pts);
-+      }));
 +}
 +
-+void OHOSVideoDecoder::DecodeFrame(const std::vector<uint8_t>& aFrame,
-+                                   int32_t w, int32_t h, int64_t pts) {
-+  const size_t ySize = (size_t)w * h;
-+  const size_t uvSize = (size_t)(w / 2) * (h / 2);
-+  std::vector<uint8_t> y(ySize), u(uvSize), v(uvSize);
-+  memcpy(y.data(), aFrame.data(), ySize);
-+  const uint8_t* uv = aFrame.data() + ySize;
-+  for (int32_t j = 0; j < h / 2; j++) {
-+    for (int32_t i = 0; i < w / 2; i++) {
-+      u[j * (w / 2) + i] = uv[j * w + 2 * i];
-+      v[j * (w / 2) + i] = uv[j * w + 2 * i + 1];
-+    }
-+  }
-+  VideoData::YCbCrBuffer buffer;
-+  buffer.mPlanes[0].mData = y.data();
-+  buffer.mPlanes[0].mWidth = w;
-+  buffer.mPlanes[0].mHeight = h;
-+  buffer.mPlanes[0].mStride = w;
-+  buffer.mPlanes[0].mSkip = 0;
-+  buffer.mPlanes[1].mData = u.data();
-+  buffer.mPlanes[1].mWidth = w / 2;
-+  buffer.mPlanes[1].mHeight = h / 2;
-+  buffer.mPlanes[1].mStride = w / 2;
-+  buffer.mPlanes[1].mSkip = 0;
-+  buffer.mPlanes[2].mData = v.data();
-+  buffer.mPlanes[2].mWidth = w / 2;
-+  buffer.mPlanes[2].mHeight = h / 2;
-+  buffer.mPlanes[2].mStride = w / 2;
-+  buffer.mPlanes[2].mSkip = 0;
-+  buffer.mYUVColorSpace = gfx::YUVColorSpace::BT709;
-+  buffer.mColorDepth = gfx::ColorDepth::COLOR_8;
-+  buffer.mColorRange = gfx::ColorRange::LIMITED;
-+  buffer.mChromaSubsampling = gfx::ChromaSubsampling::HALF_WIDTH_AND_HEIGHT;
-+  const int64_t frameDur = 33333;
-+  auto result = VideoData::CreateAndCopyData(
-+      mInfo, mImageContainer, 0, media::TimeUnit::FromMicroseconds(pts),
-+      media::TimeUnit::FromMicroseconds(frameDur), buffer, true,
-+      media::TimeUnit::FromMicroseconds(pts), gfx::IntRect(0, 0, w, h),
-+      mKnowsCompositor);
-+  if (result.isErr()) {
-+    OHOS_HLOG("createAndCopy failed");
++static int64_t NowMs() {
++  return std::chrono::duration_cast<std::chrono::milliseconds>(
++             std::chrono::steady_clock::now().time_since_epoch())
++      .count();
++}
++
++void OHOSVideoDecoder::DecodeFrame(const uint8_t* aFrame, int32_t w, int32_t h,
++                                   int32_t stride, int32_t sliceH, int64_t pts) {
++  if (!mImageContainer || w <= 0 || h <= 0) {
 +    return;
 +  }
-+  RefPtr<VideoData> video = result.unwrap();
-+  {
-+    static int sFirst = 0;
-+    if (sFirst < 1) {
-+      sFirst++;
-+      int size = video->mImage ? (int)video->mImage->GetSize().width : -1;
-+      uint64_t sum = 0;
-+      for (int i = 0; i < 4096 && i < (int)ySize; i++) { sum += y[i]; }
-+      char msg[96];
-+      snprintf(msg, sizeof(msg), "FRAME0 imgw=%d yw=%d sum4k=%llu",
-+               size, (int)w, (unsigned long long)sum);
-+      OHOSMarker(msg);
-+    }
++  // Codec output callbacks may be delivered on multiple threads and they share
++  // mI420Y/U/V and mImageContainer; serialize the conversion + copy so frames
++  // cannot interleave (interleaving showed up as intermittent colour garbage).
++  if (mShuttingDown.load()) {
++    return;
 +  }
++  MutexAutoLock frameLock(mFrameMutex);
++  const size_t ySize = (size_t)w * h;
++  const size_t uvSize = (size_t)(w / 2) * (h / 2);
++  if (mI420Y.size() < ySize) {
++    mI420Y.resize(ySize);
++    mI420U.resize(uvSize);
++    mI420V.resize(uvSize);
++  }
++  const uint8_t* uv = aFrame + (size_t)stride * sliceH;
++  if (mPixelFormat == 3) {  // AV_PIXEL_FORMAT_NV21
++    libyuv::NV21ToI420(aFrame, stride, uv, stride, mI420Y.data(), w,
++                       mI420U.data(), w / 2, mI420V.data(), w / 2, w, h);
++  } else {
++    libyuv::NV12ToI420(aFrame, stride, uv, stride, mI420Y.data(), w,
++                       mI420U.data(), w / 2, mI420V.data(), w / 2, w, h);
++  }
++  layers::PlanarYCbCrData data;
++  data.mYChannel = mI420Y.data();
++  data.mYStride = w;
++  data.mYSkip = 0;
++  data.mCbChannel = mI420U.data();
++  data.mCrChannel = mI420V.data();
++  data.mCbCrStride = w / 2;
++  data.mCbSkip = 0;
++  data.mCrSkip = 0;
++  data.mPictureRect = gfx::IntRect(0, 0, w, h);
++  data.mYUVColorSpace = gfx::YUVColorSpace::BT709;
++  data.mColorDepth = gfx::ColorDepth::COLOR_8;
++  data.mColorRange = gfx::ColorRange::LIMITED;
++  data.mChromaSubsampling = gfx::ChromaSubsampling::HALF_WIDTH_AND_HEIGHT;
++  RefPtr<layers::PlanarYCbCrImage> image =
++      mImageContainer->CreatePlanarYCbCrImage();
++  if (!image) {
++    return;
++  }
++  if (NS_FAILED(image->CopyData(data))) {
++    OHOSPtrTag("COPY_FAIL", this, 0, 0);
++    return;
++  }
++  RefPtr<VideoData> video = VideoData::CreateFromImage(
++      gfx::IntSize(w, h), 0, media::TimeUnit::FromMicroseconds(pts),
++      media::TimeUnit::FromMicroseconds(33333), image, true,
++      media::TimeUnit::FromMicroseconds(pts));
 +  if (!video) {
-+    OHOS_HLOG("video null");
 +    return;
 +  }
 +  MutexAutoLock lock(mMutex);
-+  mFrames.AppendElement(video);
-+  OHOSPtrTag("QUEUED", this, (int)mFrames.Length(), 0);
-+  if (!mDecodePromise.IsEmpty()) {
-+    DecodedData ready;
-+    ready.SwapElements(mFrames);
-+    OHOSPtrTag("DIRECT", this, (int)ready.Length(), 0);
-+    mDecodePromise.ResolveIfExists(std::move(ready), __func__);
++  // FRAME_CAP: bound decoded-frame queue to avoid OOM on large resolutions.
++  while (mFrames.Length() >= 4) {
++    mFrames.RemoveElementAt(0);
++    OHOSPtrTag("FRAME_DROP", this, (int)mFrames.Length(), 0);
 +  }
-+  DecodedData frames;
-+  frames.SwapElements(mFrames);
-+  static std::atomic<int> sQueued{0};
-+  int q = sQueued.fetch_add(1);
-+  if (q % 30 == 0) { OHOS_HLOG("frame #%{public}d queued=%{public}d", q, (int)frames.Length()); }
++  mFrames.AppendElement(video);
 +}
 +
 +void OHOSVideoDecoder::ResolveFrames() {
@@ -20748,10 +20995,10 @@ index 0000000000..e101638f3b
 +}  // namespace mozilla
 diff --git a/dom/media/platforms/ohos/OHOSVideoDecoder.h b/dom/media/platforms/ohos/OHOSVideoDecoder.h
 new file mode 100755
-index 0000000000..0b76d14f38
+index 0000000000..34eb022ef4
 --- /dev/null
 +++ b/dom/media/platforms/ohos/OHOSVideoDecoder.h
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,102 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -20767,6 +21014,8 @@ index 0000000000..0b76d14f38
 +#include "mozilla/Mutex.h"
 +
 +#include <atomic>
++#include <cstdint>
++#include <deque>
 +#include <vector>
 +
 +namespace mozilla {
@@ -20787,6 +21036,7 @@ index 0000000000..0b76d14f38
 +  RefPtr<ShutdownPromise> Shutdown() override;
 +  bool IsHardwareAccelerated(nsACString&) const override { return true; }
 +  nsCString GetCodecName() const override { return "ohos-hw"_ns; }
++  bool SupportDecoderRecycling() const override { return true; }
 +  ConversionRequired NeedsConversion() const override {
 +    return ConversionRequired::kNeedAnnexB;
 +  }
@@ -20806,9 +21056,9 @@ index 0000000000..0b76d14f38
 +                                OH_AVBuffer* aBuffer, void* aUserData);
 +
 +  void HandleOutput(uint32_t aIndex, OH_AVBuffer* aBuffer);
-+  void TryPushInput();
-+  void DecodeFrame(const std::vector<uint8_t>& aFrame, int32_t w, int32_t h,
-+                   int64_t pts);
++  bool TryPushInput();
++  void DecodeFrame(const uint8_t* aFrame, int32_t w, int32_t h,
++                   int32_t stride, int32_t sliceH, int64_t pts);
 +  void ResolveFrames();
 +
 +  const VideoInfo mInfo;
@@ -20818,18 +21068,34 @@ index 0000000000..0b76d14f38
 +  OH_AVCodec* mCodec = nullptr;
 +  gfx::IntSize mSize;
 +  bool mStarted = false;
++  // Set at Shutdown() start so in-flight codec callbacks bail out before
++  // touching mCodec (closing a playing tab otherwise races destroy()).
++  std::atomic<bool> mShuttingDown{false};
 +
 +  Mutex mMutex;
-+  RefPtr<MediaRawData> mPendingSample;
++  // Serializes NV12->I420 conversion and image creation: codec output callbacks
++  // can run concurrently, and they share mI420Y/U/V + mImageContainer.
++  Mutex mFrameMutex;
++  std::deque<RefPtr<MediaRawData>> mSampleQueue;
 +  struct FreeInputBuffer {
 +    uint32_t mIndex;
 +    OH_AVBuffer* mBuffer;
 +  };
 +  nsTArray<FreeInputBuffer> mFreeInputs;
++  std::vector<uint8_t> mI420Y, mI420U, mI420V;
++  int mPixelFormat = 2;  // OH_AVPixelFormat reported by the decoder
 +  nsTArray<RefPtr<MediaData>> mFrames;
 +  MozPromiseHolder<DecodePromise> mDecodePromise;
 +  bool mEOS = false;
 +  bool mShutdown = false;
++  // Incremented at the start of Flush(). OH_VideoDecoder_Flush invalidates all
++  // buffer handles reported by earlier callbacks; input callbacks that began
++  // before the increment capture the old generation and are ignored.
++  std::atomic<uint64_t> mFlushGeneration{0};
++  // True while Flush/Shutdown is invalidating or draining codec buffers.
++  std::atomic<bool> mFlushing{false};
++  // Number of OnNewOutputBuffer invocations currently touching codec buffers.
++  std::atomic<int> mActiveOutputCallbacks{0};
 +};
 +
 +}  // namespace mozilla
@@ -20837,10 +21103,10 @@ index 0000000000..0b76d14f38
 +#endif
 diff --git a/dom/media/platforms/ohos/moz.build b/dom/media/platforms/ohos/moz.build
 new file mode 100644
-index 0000000000..3ba559e35d
+index 0000000000..1babe015ed
 --- /dev/null
 +++ b/dom/media/platforms/ohos/moz.build
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +# -*- Mode: python; indent-tabs-mode: nil; tab-width: 4 -*-
 +# This Source Code Form is subject to the terms of the Mozilla Public
 +# License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -20852,6 +21118,8 @@ index 0000000000..3ba559e35d
 +]
 +
 +FINAL_LIBRARY = "xul"
++
++LOCAL_INCLUDES += ["/media/libyuv/libyuv/include"]
 diff --git a/dom/media/systemservices/VideoEngine.cpp b/dom/media/systemservices/VideoEngine.cpp
 index 825530e124..66816fb0a0 100644
 --- a/dom/media/systemservices/VideoEngine.cpp
@@ -21047,6 +21315,59 @@ index 74651b1a23..3f1ffd4fbf 100644
      Classes += [
          {
              'cid': '{daaa8d73-677e-4233-8acd-2c404bd01658}',
+diff --git a/dom/script/ScriptLoader.cpp b/dom/script/ScriptLoader.cpp
+index 27cdb8d759..7f4ca4972c 100644
+--- a/dom/script/ScriptLoader.cpp
++++ b/dom/script/ScriptLoader.cpp
+@@ -5,6 +5,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "ScriptLoader.h"
++#include <cstdlib>
+ #include "ScriptLoadHandler.h"
+ #include "ScriptTrace.h"
+ #include "ModuleLoader.h"
+@@ -636,6 +637,15 @@ static nsSecurityFlags CORSModeToSecurityFlags(CORSMode aCORSMode) {
+ nsresult ScriptLoader::StartClassicLoad(
+     ScriptLoadRequest* aRequest,
+     const Maybe<nsAutoString>& aCharsetForPreload) {
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsCString dbgUrl("(null)");
++    if (aRequest->mURI) {
++      aRequest->mURI->GetSpec(dbgUrl);
++    }
++    printf("[SCRIPTDBG] load-start %s\n", dbgUrl.get());
++    fflush(stdout);
++  }
++
+   if (aRequest->IsStencil()) {
+     EmulateNetworkEvents(aRequest);
+     return NS_OK;
+@@ -2863,7 +2873,23 @@ nsresult ScriptLoader::EvaluateScriptElement(ScriptLoadRequest* aRequest) {
+     return aRequest->AsModuleRequest()->EvaluateModule();
+   }
+ 
+-  return EvaluateScript(globalObject, aRequest);
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsAutoCString dbgUrl;
++    if (aRequest->mURI && NS_SUCCEEDED(aRequest->mURI->GetSpec(dbgUrl))) {
++      printf("[SCRIPTDBG] eval-start %s\n", dbgUrl.get());
++      fflush(stdout);
++    }
++  }
++  nsresult dbgRv = EvaluateScript(globalObject, aRequest);
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsAutoCString dbgUrl;
++    if (aRequest->mURI && NS_SUCCEEDED(aRequest->mURI->GetSpec(dbgUrl))) {
++      printf("[SCRIPTDBG] eval-done rv=0x%x %s\n", (unsigned)dbgRv,
++             dbgUrl.get());
++      fflush(stdout);
++    }
++  }
++  return dbgRv;
+ }
+ 
+ // Decode a script contained in a buffer.
 diff --git a/dom/webgpu/CanvasContext.cpp b/dom/webgpu/CanvasContext.cpp
 index bd054d420e..f890aca44f 100644
 --- a/dom/webgpu/CanvasContext.cpp
@@ -32319,10 +32640,10 @@ index 04a1ba50e6..adad61bfdb 100644
  mod texture_pack;
 diff --git a/gfx/wr/webrender/src/ohos_probe.rs b/gfx/wr/webrender/src/ohos_probe.rs
 new file mode 100644
-index 0000000000..413d0fd28f
+index 0000000000..663a7b8add
 --- /dev/null
 +++ b/gfx/wr/webrender/src/ohos_probe.rs
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,358 @@
 +// OHOS v259a 白带渲染侧定位探针（取证期代码，定案后整体移除并重织补丁）。
 +//
 +// 背景（ai_log 2026-10-02 v258 §8.3）：画面冻结在中间态（地址栏细缝+内容
@@ -32399,6 +32720,12 @@ index 0000000000..413d0fd28f
 +
 +/// 追加一行 dump（毫秒级单调时间戳前缀）。8MiB 停写。
 +pub fn write(line: &str) {
++    // Dormant unless explicitly armed. Several historical call sites invoke
++    // write() directly; gate at the sink so daily browsing never creates or
++    // appends wr_probe_dump.txt.
++    if !armed() {
++        return;
++    }
 +    let _guard = WRITE_MUTEX.lock().unwrap();
 +    if OUT_FULL.load(Ordering::Relaxed) {
 +        return;
@@ -32742,6 +33069,80 @@ index f8df42c1e9..b10f7a9110 100644
          if let Some(hooks) = render_backend_hooks {
              hooks.init_thread();
          }
+diff --git a/gfx/wr/webrender/src/renderer/upload.rs b/gfx/wr/webrender/src/renderer/upload.rs
+index de18ddee65..7848bee9ad 100644
+--- a/gfx/wr/webrender/src/renderer/upload.rs
++++ b/gfx/wr/webrender/src/renderer/upload.rs
+@@ -101,17 +101,51 @@ pub fn upload_to_texture_cache(
+                         .expect("Found external image, but no handler set!");
+                     // The filter is only relevant for NativeTexture external images.
+                     match handler.lock(id, channel_index).source {
+-                        ExternalImageSource::RawData(data) => {
+-                            &data[offset as usize ..]
++                        ExternalImageSource::RawData(raw_data) => {
++                            let bpp = texture.get_format().bytes_per_pixel();
++                            let width_bytes = rect.width() * bpp;
++                            let src_stride = stride.unwrap_or(width_bytes).max(0) as usize;
++                            let rows = rect.height().max(1) as usize;
++                            let needed = (rows - 1) * src_stride + width_bytes.max(0) as usize;
++                            let start = offset.max(0) as usize;
++                            if start.saturating_add(needed) > raw_data.len() {
++                                // OHOS stability fix: some external image hosts hand
++                                // back a tightly packed buffer whose stride is smaller
++                                // than the requested row width (e.g. R8 427x240 with
++                                // stride 426). Never read past the mapping: keep the
++                                // available prefix and zero-pad the tail so this frame
++                                // degrades visually instead of killing the render thread.
++                                eprintln!("[WR_EXT_RAW_SHORT] id={:?} ch={} rect={:?} stride={:?} bpp={} raw_len={} offset={} needed={} format={:?}",
++                                    id, channel_index, rect, stride, bpp, raw_data.len(), offset, needed, texture.get_format());
++                                std::io::Write::flush(&mut std::io::stderr()).ok();
++                                let mut padded = vec![0u8; needed];
++                                if start < raw_data.len() {
++                                    let n = (raw_data.len() - start).min(needed);
++                                    padded[..n].copy_from_slice(&raw_data[start..start + n]);
++                                }
++                                dummy_data = padded;
++                                &dummy_data
++                            } else {
++                                &raw_data[start..]
++                            }
+                         }
+                         ExternalImageSource::Invalid => {
+                             // Create a local buffer to fill the pbo.
+                             let bpp = texture.get_format().bytes_per_pixel();
+-                            let width = stride.unwrap_or(rect.width() * bpp);
+-                            let total_size = width * rect.height();
++                            let width_bytes = rect.width() * bpp;
++                            // OHOS stability fix: an invalid external image may have a
++                            // source stride smaller than its row width. The copy path
++                            // still reads width_bytes on the last row, so size the
++                            // fallback buffer with the same formula as src_size below.
++                            // The old stride*height sizing was one byte short for the
++                            // observed R8 rect 427x240 stride 426 and panicked the
++                            // render thread (Bilibili cover hover preview, maximized).
++                            let dummy_stride = stride.unwrap_or(width_bytes).max(0) as usize;
++                            let rows = rect.height().max(1) as usize;
++                            let total_size = (rows - 1) * dummy_stride + width_bytes.max(0) as usize;
+                             // WR haven't support RGBAF32 format in texture_cache, so
+                             // we use u8 type here.
+-                            dummy_data = vec![0xFFu8; total_size as usize];
++                            dummy_data = vec![0xFFu8; total_size];
+                             &dummy_data
+                         }
+                         ExternalImageSource::NativeTexture(eid) => {
+@@ -428,6 +462,12 @@ fn copy_into_staging_buffer<'a>(
+             stride as usize
+         });
+         let src_size = (update_rect.height() as usize - 1) * src_stride + width_bytes;
++        if src_size > data.len() {
++            eprintln!("[WR_UPLOAD_SHORT] rect={:?} stride_arg={:?} bpp={} width_bytes={} src_stride={} src_size={} data_len={} format={:?} dest={:?} origin={:?} allocated={:?}",
++                update_rect, update_stride, bpp, width_bytes, src_stride, src_size, data.len(),
++                texture.get_format(), dest_texture_id, origin, allocated_rect);
++            std::io::Write::flush(&mut std::io::stderr()).ok();
++        }
+         assert!(src_size <= data.len());
+ 
+         let src: &[mem::MaybeUninit<u8>] = std::slice::from_raw_parts(data.as_ptr() as *const _, src_size);
 diff --git a/gfx/wr/webrender/src/scene_builder_thread.rs b/gfx/wr/webrender/src/scene_builder_thread.rs
 index 25db8aa1b5..8b986517ce 100644
 --- a/gfx/wr/webrender/src/scene_builder_thread.rs
@@ -33268,10 +33669,10 @@ index 5e7a6536c4..f899eda038 100644
  #include "mozilla/ipc/MessagePump.h"
 diff --git a/ipc/chromium/src/base/message_pump_ohos.cc b/ipc/chromium/src/base/message_pump_ohos.cc
 new file mode 100644
-index 0000000000..3071d11f20
+index 0000000000..18dee6c9e0
 --- /dev/null
 +++ b/ipc/chromium/src/base/message_pump_ohos.cc
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,129 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* vim: set ts=8 sts=2 et sw=2 tw=80: */
 +// Copyright (c) 2010 The Chromium Authors. All rights reserved.
@@ -33279,6 +33680,7 @@ index 0000000000..3071d11f20
 +// found in the LICENSE file.
 +
 +#include "base/message_pump_ohos.h"
++#include <cstdlib>
 +
 +#include <fcntl.h>
 +#include <math.h>
@@ -33294,6 +33696,9 @@ index 0000000000..3071d11f20
 +// 定位 appStartup->Run 过早退出的根因(谁调用了 Quit)。
 +// 注意:不使用 backtrace(),因为 OHOS musl libc 可能不支持 unwind table。
 +static void ohosDiagPump(const char* tag, const char* msg) {
++  if (!getenv("OHOS_DIAG_LOG")) {
++    return;
++  }
 +  FILE* fp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.log", "a");
 +  if (fp) {
 +    struct timespec ts;
@@ -34629,19 +35034,20 @@ index 8f7dd114fa..34dfe48419 100644
                             params);
  
 diff --git a/layout/style/GlobalStyleSheetCache.cpp b/layout/style/GlobalStyleSheetCache.cpp
-index 68162af0e8..1c0c632fa2 100644
+index 68162af0e8..247ce5adee 100644
 --- a/layout/style/GlobalStyleSheetCache.cpp
 +++ b/layout/style/GlobalStyleSheetCache.cpp
-@@ -6,6 +6,8 @@
+@@ -5,6 +5,9 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
  
  #include "GlobalStyleSheetCache.h"
- 
-+#include <cstdio>  // OHOS 诊断:fprintf/fflush for stderr→hilog 重定向
++#include <cstdlib>
 +
++#include <cstdio>  // OHOS 诊断:fprintf/fflush for stderr→hilog 重定向
+ 
  #include "nsAppDirectoryServiceDefs.h"
  #include "nsExceptionHandler.h"
- #include "mozilla/MemoryReporting.h"
-@@ -536,6 +538,23 @@ static void ErrorLoadingSheet(nsIURI* aURI, const char* aMsg,
+@@ -536,6 +539,23 @@ static void ErrorLoadingSheet(nsIURI* aURI, const char* aMsg,
  
  RefPtr<StyleSheet> GlobalStyleSheetCache::LoadSheet(
      nsIURI* aURI, SheetParsingMode aParsingMode, FailureAction aFailureAction) {
@@ -34654,7 +35060,7 @@ index 68162af0e8..1c0c632fa2 100644
 +    if (aURI) {
 +      aURI->GetSpec(spec);
 +    }
-+    FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++    FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +    if (diagFp) {
 +      fprintf(diagFp, "[LoadSheet] uri=%s parsingMode=%d failureAction=%d\n",
 +              aURI ? spec.get() : "(null)", (int)aParsingMode, (int)aFailureAction);
@@ -34665,14 +35071,14 @@ index 68162af0e8..1c0c632fa2 100644
    if (!aURI) {
      ErrorLoadingSheet(aURI, "null URI", eCrash);
      return nullptr;
-@@ -548,6 +567,15 @@ RefPtr<StyleSheet> GlobalStyleSheetCache::LoadSheet(
+@@ -548,6 +568,15 @@ RefPtr<StyleSheet> GlobalStyleSheetCache::LoadSheet(
    auto result = gCSSLoader->LoadSheetSync(aURI, aParsingMode,
                                            css::Loader::UseSystemPrincipal::Yes);
    if (MOZ_UNLIKELY(result.isErr())) {
 +    // OHOS 诊断(v38):输出 LoadSheetSync 错误码和 URI spec
 +    nsAutoCString spec;
 +    aURI->GetSpec(spec);
-+    FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
++    FILE* diagFp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a") : nullptr;
 +    if (diagFp) {
 +      fprintf(diagFp, "[LoadSheet FAILED] uri=%s err=0x%" PRIx32 "\n",
 +              spec.get(), static_cast<uint32_t>(result.unwrapErr()));
@@ -86035,10 +86441,10 @@ index 0000000000..bc0e023436
 +
 +JAR_MANIFESTS += ["jar.mn"]
 diff --git a/mobile/shared/chrome/geckoview/geckoview.js b/mobile/shared/chrome/geckoview/geckoview.js
-index 6ec21489e9..33d72b351b 100644
+index 6ec21489e9..a96152b002 100644
 --- a/mobile/shared/chrome/geckoview/geckoview.js
 +++ b/mobile/shared/chrome/geckoview/geckoview.js
-@@ -40,6 +40,226 @@ XPCOMUtils.defineLazyScriptGetter(
+@@ -40,6 +40,282 @@ XPCOMUtils.defineLazyScriptGetter(
  // by the child scripts.
  /* global debug, warn */
  
@@ -86260,12 +86666,68 @@ index 6ec21489e9..33d72b351b 100644
 +    }
 +    debug`TabManager.closeSession ${aSessionId},剩余 ${this._tabs.size}`;
 +  },
++
++  // OHOS multi-tab navigation fix: address the <browser> object stored in the
++  // session Map instead of relying on content docShell child order. Native
++  // numeric docShell indexing could load a hidden/other tab while the visible
++  // page stayed put and the address bar appeared unresponsive.
++  loadURLInSession(aSessionId, aUrl) {
++    const sid = String(aSessionId);
++    const tab = this._tabs.get(sid);
++    if (!tab || !tab.browser) {
++      dump('[OHOS_NAV] loadURLInSession missing session=' + sid );
++      return false;
++    }
++    if (this._selectedSessionId !== sid) {
++      this.switchSession(sid);
++    }
++    try {
++      tab.browser.browsingContext.fixupAndLoadURIString(String(aUrl), {
++        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
++      });
++      return true;
++    } catch (e) {
++      dump('[OHOS_NAV] loadURLInSession failed session=' + sid + ' error=' + e );
++      return false;
++    }
++  },
++
++  navigateSession(aSessionId, aAction) {
++    const sid = String(aSessionId);
++    const tab = this._tabs.get(sid);
++    if (!tab || !tab.browser || !tab.browser.browsingContext) {
++      dump('[OHOS_NAV] navigateSession missing session=' + sid );
++      return false;
++    }
++    if (this._selectedSessionId !== sid) {
++      this.switchSession(sid);
++    }
++    try {
++      switch (String(aAction)) {
++        case 'reload':
++          tab.browser.reload();
++          break;
++        case 'back':
++          tab.browser.browsingContext.goBack();
++          break;
++        case 'forward':
++          tab.browser.browsingContext.goForward();
++          break;
++        default:
++          return false;
++      }
++      return true;
++    } catch (e) {
++      dump('[OHOS_NAV] navigateSession failed action=' + aAction + ' session=' + sid + ' error=' + e );
++      return false;
++    }
++  },
 +};
 +
  /**
   * ModuleManager creates and manages GeckoView modules. Each GeckoView module
   * normally consists of a JSM module file with an optional content module file.
-@@ -51,7 +271,47 @@ XPCOMUtils.defineLazyScriptGetter(
+@@ -51,7 +327,47 @@ XPCOMUtils.defineLazyScriptGetter(
   */
  var ModuleManager = {
    get _initData() {
@@ -86314,7 +86776,7 @@ index 6ec21489e9..33d72b351b 100644
    },
  
    init(aBrowser, aModules) {
-@@ -64,14 +324,12 @@ var ModuleManager = {
+@@ -64,14 +380,12 @@ var ModuleManager = {
      this._modules = new Map(
        (function* () {
          for (const module of aModules) {
@@ -86335,7 +86797,7 @@ index 6ec21489e9..33d72b351b 100644
          }
        })()
      );
-@@ -83,9 +341,10 @@ var ModuleManager = {
+@@ -83,9 +397,10 @@ var ModuleManager = {
      // visible. To avoid flickering when changing tabs, we preserve layers for
      // all loaded tabs.
      aBrowser.preserveLayers(true);
@@ -86349,7 +86811,7 @@ index 6ec21489e9..33d72b351b 100644
  
      WindowEventDispatcher.registerListener(this, [
        "GeckoView:UpdateModuleState",
-@@ -107,14 +366,24 @@ var ModuleManager = {
+@@ -107,14 +422,24 @@ var ModuleManager = {
        }
      });
  
@@ -86381,7 +86843,7 @@ index 6ec21489e9..33d72b351b 100644
    },
  
    onPrintWindow(aParams) {
-@@ -521,7 +790,9 @@ class ModuleInfo {
+@@ -521,7 +846,9 @@ class ModuleInfo {
  }
  
  function createBrowser() {
@@ -86392,7 +86854,7 @@ index 6ec21489e9..33d72b351b 100644
    // Identify this `<browser>` element uniquely to Marionette, devtools, etc.
    // Use the JSM global to create the permanentKey, so that if the
    // permanentKey is held by something after this window closes, it
-@@ -532,9 +803,22 @@ function createBrowser() {
+@@ -532,9 +859,22 @@ function createBrowser() {
    browser.setAttribute("type", "content");
    browser.setAttribute("primary", "true");
    browser.setAttribute("flex", "1");
@@ -86418,7 +86880,7 @@ index 6ec21489e9..33d72b351b 100644
    browser.setAttribute("messagemanagergroup", "browsers");
    browser.setAttribute("manualactiveness", "true");
  
-@@ -550,11 +834,290 @@ function InitLater(fn, object, name) {
+@@ -550,11 +890,333 @@ function InitLater(fn, object, name) {
    return DelayedInit.schedule(fn, object, name, 15000 /* 15s max wait */);
  }
  
@@ -86519,14 +86981,24 @@ index 6ec21489e9..33d72b351b 100644
 +      report();
 +    }
 +    const w = aBrowser.contentWindow;
-+    if (w && !w.__ohosOpenHooked) {
-+      w.__ohosOpenHooked = true;
-+      w.open = function (url) {
-+        if (url) {
-+          ohosOpenNewTab(url);
-+        }
-+        return null;
-+      };
++    const ww = w && (w.wrappedJSObject || w);
++    if (ww && !ww.__ohosOpenHooked) {
++      ww.__ohosOpenHooked = true;
++      // window.open is a WindowProxy property; plain assignment from chrome is
++      // ignored, so export a chrome function into the page's own global.
++      try {
++        const openImpl = function (url) {
++          if (url) {
++            ohosOpenNewTab(String(url));
++          }
++          return null;
++        };
++        ww.open = typeof Cu !== "undefined" && Cu.exportFunction
++          ? Cu.exportFunction(openImpl, ww)
++          : openImpl;
++      } catch (e) {
++        dump(`[OHOS_OPEN] install failed: ${e}\n`);
++      }
 +    }
 +  } catch (e) {}
 +}
@@ -86618,6 +87090,39 @@ index 6ec21489e9..33d72b351b 100644
 +  try {
 +    selection = win ? String(win.getSelection()) : "";
 +  } catch (e) {}
++  // OHOS daily-use fix: native long-press opens contextmenu without creating a
++  // text selection on this port. If nothing is selected, pick the word / CJK
++  // run under the press point so "复制选中文本" is still available.
++  if (selection.length === 0 && doc && win && aEvent) {
++    try {
++      let pos = null;
++      if (doc.caretPositionFromPoint) {
++        pos = doc.caretPositionFromPoint(aEvent.clientX, aEvent.clientY);
++      } else if (doc.caretRangeFromPoint) {
++        const cr = doc.caretRangeFromPoint(aEvent.clientX, aEvent.clientY);
++        if (cr) pos = { offsetNode: cr.startContainer, offset: cr.startOffset };
++      }
++      const node = pos ? pos.offsetNode : null;
++      if (node && node.nodeType === 3 && node.data && node.data.length > 0) {
++        const text = node.data;
++        const isWord = (ch) => /[\p{L}\p{N}_]/u.test(ch);
++        let idx = Math.min(Math.max(pos.offset | 0, 0), text.length - 1);
++        if (idx > 0 && !isWord(text[idx])) idx -= 1;
++        if (isWord(text[idx])) {
++          let s = idx, e = idx + 1;
++          while (s > 0 && isWord(text[s - 1])) s -= 1;
++          while (e < text.length && isWord(text[e])) e += 1;
++          const r = doc.createRange();
++          r.setStart(node, s);
++          r.setEnd(node, e);
++          const sel = win.getSelection();
++          sel.removeAllRanges();
++          sel.addRange(r);
++          selection = String(sel);
++        }
++      }
++    } catch (e) {}
++  }
 +  if (selection.length > 0) {
 +    items.push({
 +      label: "复制选中文本",
@@ -86711,7 +87216,7 @@ index 6ec21489e9..33d72b351b 100644
      {
        name: "GeckoViewContent",
        onInit: {
-@@ -856,28 +1419,78 @@ function startup() {
+@@ -856,28 +1518,78 @@ function startup() {
          resource: "resource://gre/modules/GeckoViewTranslations.sys.mjs",
        },
      },
@@ -86802,7 +87307,7 @@ index 6ec21489e9..33d72b351b 100644
    };
  
    Services.tm.dispatchToMainThread(() => {
-@@ -945,10 +1558,43 @@ function startup() {
+@@ -945,10 +1657,65 @@ function startup() {
      );
    });
  
@@ -86844,6 +87349,28 @@ index 6ec21489e9..33d72b351b 100644
 +      dump(`[OHOS_CTX] autotest failed: ${e}\n`);
 +    }
 +  }, 6000);
++  // Dev hook: allow ArkTS chromeJSCall('evalContent', {code}) to run JS
++  // inside the selected tab and return a JSON result.
++  try {
++    window.OHOSChromeBridge = {
++      call(method, argJson) {
++        try {
++          const arg = argJson ? JSON.parse(argJson) : {};
++          if (method === 'evalContent') {
++            const b = TabManager.getSelectedBrowser();
++            if (!b || !b.contentWindow) {
++              return JSON.stringify({ ok: false, error: 'no-browser' });
++            }
++            const r = b.contentWindow.eval(arg.code || 'void 0');
++            return JSON.stringify({ ok: true, value: String(r) });
++          }
++          return 'err:unknown-method';
++        } catch (e) {
++          return JSON.stringify({ ok: false, error: String(e) });
++        }
++      }
++    };
++  } catch (e) {}
    InitializationTracker.onInitialized(performance.now());
  }
  
@@ -87243,6 +87770,27 @@ index 8227fd955e..1c17e0a1b3 100644
          # These files cannot be built in unified mode because of name clashes with mozglue headers on Android.
          SOURCES += [
              "core/shared-libraries-linux.cc",
+diff --git a/mozglue/static/rust/wrappers.cpp b/mozglue/static/rust/wrappers.cpp
+index 926593f871..46e993db87 100644
+--- a/mozglue/static/rust/wrappers.cpp
++++ b/mozglue/static/rust/wrappers.cpp
+@@ -11,10 +11,16 @@
+ #include "mozilla/Assertions.h"
+ #include "mozilla/Types.h"
+ #include "mozilla/mozalloc_oom.h"
++#include <cstdio>
+ 
+ // MOZ_Crash wrapper for use by rust, since MOZ_Crash is an inline function.
+ extern "C" void RustMozCrash(const char* aFilename, int aLine,
+                              const char* aReason) {
++  // OHOS debugging: preserve the Rust panic location/reason before MOZ_Crash
++  // aborts. stderr is captured by gecko_xre_diag.txt in --ps diag runs.
++  fprintf(stderr, "[RUST_PANIC] %s:%d reason=%s\n",
++          aFilename ? aFilename : "?", aLine, aReason ? aReason : "?");
++  fflush(stderr);
+   MOZ_Crash(aFilename, aLine, aReason);
+ }
+ 
 diff --git a/netwerk/base/nsSocketTransportService2.cpp b/netwerk/base/nsSocketTransportService2.cpp
 index cde931732c..5e40f52b59 100644
 --- a/netwerk/base/nsSocketTransportService2.cpp
@@ -87444,6 +87992,111 @@ index 4e73e18ca7..1ec18170c1 100644
  
    return NS_OK;
  }
+diff --git a/netwerk/protocol/http/nsHttpChannel.cpp b/netwerk/protocol/http/nsHttpChannel.cpp
+index 1051d1e91c..e9237fbb4b 100644
+--- a/netwerk/protocol/http/nsHttpChannel.cpp
++++ b/netwerk/protocol/http/nsHttpChannel.cpp
+@@ -6,6 +6,8 @@
+ 
+ // HttpLog.h should generally be included first
+ #include "HttpLog.h"
++#include <cstdlib>
++#include "mozilla/Preferences.h"
+ 
+ #include <inttypes.h>
+ 
+@@ -6698,6 +6700,58 @@ NS_IMETHODIMP
+ nsHttpChannel::AsyncOpen(nsIStreamListener* aListener) {
+   AUTO_PROFILER_FLOW_MARKER("nsHttpChannel::AsyncOpen", NETWORK,
+                             Flow::FromPointer(this));
++  // OHOS: block configured URL substrings (e.g. bilibili's gentleman polyfill
++  // loader, whose document.write-based script injection deadlocks our parser).
++  // Only subresources are affected; top-level document loads are exempt.
++  if (!(mLoadFlags & nsIChannel::LOAD_DOCUMENT_URI)) {
++    static bool sPrefLoaded = false;
++    static nsCString sBlocked;
++    if (!sPrefLoaded) {
++      sPrefLoaded = true;
++      mozilla::Preferences::GetCString("ohos.content.blocked_url_substrings",
++                                       sBlocked);
++    }
++    if (!sBlocked.IsEmpty()) {
++      nsAutoCString dbgSpec;
++      if (NS_SUCCEEDED(mURI->GetSpec(dbgSpec))) {
++        // Each entry is a comma separated list of groups; a group matches when
++        // every '|' separated token is present in the URL.
++        bool blockHit = false;
++        for (const auto& part : sBlocked.Split(',')) {
++          nsCString group(part);
++          group.Trim(" ");
++          if (group.IsEmpty()) {
++            continue;
++          }
++          bool all = true;
++          for (const auto& token : group.Split('|')) {
++            nsCString t(token);
++            t.Trim(" ");
++            if (t.IsEmpty()) {
++              continue;
++            }
++            if (dbgSpec.Find(t) == kNotFound) {
++              all = false;
++              break;
++            }
++          }
++          if (all) {
++            blockHit = true;
++            break;
++          }
++        }
++        if (blockHit) {
++          if (getenv("OHOS_DIAG_LOG")) {
++            printf("[OHOSBLOCK] blocked %s\n", dbgSpec.get());
++            fflush(stdout);
++          }
++          ReleaseListeners();
++          return NS_ERROR_CONTENT_BLOCKED;
++        }
++      }
++    }
++  }
++
+   nsCOMPtr<nsIStreamListener> listener = aListener;
+   nsresult rv =
+       nsContentSecurityManager::doContentSecurityCheck(this, listener);
+@@ -8691,6 +8745,16 @@ nsHttpChannel::OnStopRequest(nsIRequest* request, nsresult status) {
+ 
+   LOG(("nsHttpChannel::OnStopRequest [this=%p request=%p status=%" PRIx32 "]\n",
+        this, request, static_cast<uint32_t>(status)));
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsAutoCString dbgSpec;
++    if (NS_SUCCEEDED(mURI->GetSpec(dbgSpec)) &&
++        dbgSpec.Find("search.bilibili") != kNotFound) {
++      printf("[NETDBG] OnStopRequest this=%p status=0x%x contentLen=%lld\n",
++             (void*)this, (unsigned)status,
++             (long long)(mResponseHead ? mResponseHead->ContentLength() : -1));
++      fflush(stdout);
++    }
++  }
+ 
+   LOG(("OnStopRequest %p requestFromCache: %d mFirstResponseSource: %d\n", this,
+        request == mCachePump, static_cast<int32_t>(mFirstResponseSource)));
+@@ -9380,6 +9444,15 @@ nsHttpChannel::OnDataAvailable(nsIRequest* request, nsIInputStream* input,
+   LOG(("nsHttpChannel::OnDataAvailable [this=%p request=%p offset=%" PRIu64
+        " count=%" PRIu32 "]\n",
+        this, request, offset, count));
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsAutoCString dbgSpec;
++    if (NS_SUCCEEDED(mURI->GetSpec(dbgSpec)) &&
++        dbgSpec.Find("search.bilibili") != kNotFound) {
++      printf("[NETDBG] OnDataAvailable this=%p offset=%llu count=%u\n",
++             (void*)this, (unsigned long long)offset, (unsigned)count);
++      fflush(stdout);
++    }
++  }
+ 
+   LOG(("  requestFromCache: %d mFirstResponseSource: %d\n",
+        request == mCachePump, static_cast<int32_t>(mFirstResponseSource)));
 diff --git a/netwerk/protocol/http/nsHttpHandler.cpp b/netwerk/protocol/http/nsHttpHandler.cpp
 index 30e69bb031..353862b4b0 100644
 --- a/netwerk/protocol/http/nsHttpHandler.cpp
@@ -87518,10 +88171,15 @@ index 30e69bb031..353862b4b0 100644
    mOscpu.AssignLiteral("iPhone");
  #else
 diff --git a/netwerk/protocol/res/nsResProtocolHandler.cpp b/netwerk/protocol/res/nsResProtocolHandler.cpp
-index 568f929f35..38d8b3a522 100644
+index 568f929f35..9e2f3e2747 100644
 --- a/netwerk/protocol/res/nsResProtocolHandler.cpp
 +++ b/netwerk/protocol/res/nsResProtocolHandler.cpp
-@@ -8,6 +8,8 @@
+@@ -4,10 +4,13 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "mozilla/chrome/RegistryMessageUtils.h"
++#include <cstdlib>
+ #include "mozilla/dom/ContentParent.h"
  #include "mozilla/ClearOnShutdown.h"
  #include "mozilla/Unused.h"
  
@@ -87530,13 +88188,13 @@ index 568f929f35..38d8b3a522 100644
  #include "nsResProtocolHandler.h"
  #include "nsNetCID.h"
  #include "nsNetUtil.h"
-@@ -45,6 +47,17 @@ nsresult nsResProtocolHandler::Init() {
+@@ -45,6 +48,17 @@ nsresult nsResProtocolHandler::Init() {
    rv = mozilla::Omnijar::GetURIString(mozilla::Omnijar::GRE, mGREURI);
    NS_ENSURE_SUCCESS(rv, rv);
  
 +  // OHOS 诊断(v38):输出 mGREURI 和 mAppURI 到文件(应用沙箱可写目录),
 +  // 确认 Omnijar 是否被成功加载。
-+  {
++  if (getenv("OHOS_DIAG_LOG")) {
 +    FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/ohos_diag.txt", "a");
 +    if (diagFp) {
 +      fprintf(diagFp, "[nsResProtocolHandler::Init] mGREURI=%s mAppURI=%s\n",
@@ -87549,10 +88207,18 @@ index 568f929f35..38d8b3a522 100644
    // and we want to remove it.
    mGREURI.Truncate(mGREURI.Length() - 1);
 diff --git a/nsprpub/pr/src/io/prlog.c b/nsprpub/pr/src/io/prlog.c
-index 23e8f9fd46..e0b6a37fd8 100644
+index 23e8f9fd46..f9cce3becb 100644
 --- a/nsprpub/pr/src/io/prlog.c
 +++ b/nsprpub/pr/src/io/prlog.c
-@@ -188,6 +188,28 @@ void _PR_InitLog(void) {
+@@ -5,6 +5,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "primpl.h"
++#include <stdlib.h>
+ #include "prenv.h"
+ #include "prprf.h"
+ #include <string.h>
+@@ -188,6 +189,28 @@ void _PR_InitLog(void) {
  
    _pr_logLock = PR_NewLock();
  
@@ -87565,7 +88231,7 @@ index 23e8f9fd46..e0b6a37fd8 100644
 +    char* dbg_mods = PR_GetEnv("NSPR_LOG_MODULES");
 +    char* dbg_file = PR_GetEnv("NSPR_LOG_FILE");
 +    char* dbg_moz = PR_GetEnv("MOZ_LOG");
-+    FILE* dfp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a");
++    FILE* dfp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a") : NULL;
 +    if (dfp) {
 +      struct timespec ts;
 +      clock_gettime(CLOCK_REALTIME, &ts);
@@ -87581,7 +88247,7 @@ index 23e8f9fd46..e0b6a37fd8 100644
    ev = PR_GetEnv("NSPR_LOG_MODULES");
    if (ev && ev[0]) {
      char module[64]; /* Security-Critical: If you change this
-@@ -249,7 +271,19 @@ void _PR_InitLog(void) {
+@@ -249,7 +272,19 @@ void _PR_InitLog(void) {
  
      ev = PR_GetEnvSecure("NSPR_LOG_FILE");
      if (ev && ev[0]) {
@@ -87589,7 +88255,7 @@ index 23e8f9fd46..e0b6a37fd8 100644
 +      PRBool setOk = PR_SetLogFile(ev);
 +      /* OHOS 诊断(v33):记录 PR_SetLogFile 结果 */
 +      {
-+        FILE* dfp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a");
++        FILE* dfp = getenv("OHOS_DIAG_LOG") ? fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a") : NULL;
 +        if (dfp) {
 +          struct timespec ts;
 +          clock_gettime(CLOCK_REALTIME, &ts);
@@ -87602,6 +88268,54 @@ index 23e8f9fd46..e0b6a37fd8 100644
  #ifdef XP_PC
          char* str = PR_smprintf("Unable to create nspr log file '%s'\n", ev);
          if (str) {
+diff --git a/parser/html/nsHtml5StreamParser.cpp b/parser/html/nsHtml5StreamParser.cpp
+index 472899cb54..93900d1fa6 100644
+--- a/parser/html/nsHtml5StreamParser.cpp
++++ b/parser/html/nsHtml5StreamParser.cpp
+@@ -1626,6 +1626,14 @@ nsresult nsHtml5StreamParser::OnDataAvailable(nsIRequest* aRequest,
+                                               uint64_t aSourceOffset,
+                                               uint32_t aLength) {
+   nsresult rv;
++  if (getenv("OHOS_DIAG_LOG")) {
++    static std::atomic<uint64_t> sParserBytes{0};
++    uint64_t total = sParserBytes.fetch_add(aLength) + aLength;
++    printf("[PARSEDBG] count=%u offset=%llu total=%llu main=%d\n",
++           (unsigned)aLength, (unsigned long long)aSourceOffset,
++           (unsigned long long)total, (int)NS_IsMainThread());
++    fflush(stdout);
++  }
+ 
+   MOZ_ASSERT(mRequest == aRequest, "Got data on wrong stream.");
+   uint32_t totalRead;
+diff --git a/parser/html/nsHtml5TreeOpExecutor.cpp b/parser/html/nsHtml5TreeOpExecutor.cpp
+index 324d71a156..da4904f64b 100644
+--- a/parser/html/nsHtml5TreeOpExecutor.cpp
++++ b/parser/html/nsHtml5TreeOpExecutor.cpp
+@@ -5,6 +5,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "mozilla/DebugOnly.h"
++#include <cstdlib>
+ #include "mozilla/Likely.h"
+ #include "mozilla/dom/BrowsingContext.h"
+ #include "mozilla/dom/MediaList.h"
+@@ -885,6 +886,16 @@ void nsHtml5TreeOpExecutor::PauseDocUpdate(bool* aInterrupted) {
+  */
+ void nsHtml5TreeOpExecutor::RunScript(nsIContent* aScriptElement,
+                                       bool aMayDocumentWriteOrBlock) {
++  if (getenv("OHOS_DIAG_LOG")) {
++    nsAutoString dbgSrc;
++    if (aScriptElement) {
++      aScriptElement->AsElement()->GetAttr(nsGkAtoms::src, dbgSrc);
++    }
++    printf("[RUNDBG] run-script src=%s\n",
++           NS_ConvertUTF16toUTF8(dbgSrc).get());
++    fflush(stdout);
++  }
++
+   if (mRunsToCompletion) {
+     // We are in createContextualFragment() or in the upcoming document.parse().
+     // Do nothing. Let's not even mark scripts malformed here, because that
 diff --git a/ports/ohos/InputEventForwarder.cpp b/ports/ohos/InputEventForwarder.cpp
 new file mode 100644
 index 0000000000..05de10ac1d
@@ -87667,10 +88381,10 @@ index 0000000000..81787a6f8f
 \ No newline at end of file
 diff --git a/ports/ohos/geckoview.cpp b/ports/ohos/geckoview.cpp
 new file mode 100644
-index 0000000000..bc67105d48
+index 0000000000..9529261280
 --- /dev/null
 +++ b/ports/ohos/geckoview.cpp
-@@ -0,0 +1,4484 @@
+@@ -0,0 +1,4520 @@
 +/* -*- Mode: c++; c-basic-offset: 4; tab-width: 20; indent-tabs-mode: nil; -*-
 + * This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -88131,14 +88845,12 @@ index 0000000000..bc67105d48
 +    }
 +    char sessionIdStr[32];
 +    snprintf(sessionIdStr, sizeof(sessionIdStr), "%d", sessionId);
-+    if (strcmp(action, "reload") == 0) {
-+        GeckoBridge_ReloadForSession(sessionIdStr);
++    if (strcmp(action, "reload") == 0 || strcmp(action, "back") == 0 ||
++        strcmp(action, "forward") == 0) {
++        // Session-object keyed navigation in TabManager (multi-tab safe).
++        GeckoBridge_CallTabManager(action, sessionIdStr, "");
 +    } else if (strcmp(action, "stop") == 0) {
 +        GeckoBridge_StopForSession(sessionIdStr);
-+    } else if (strcmp(action, "back") == 0) {
-+        GeckoBridge_GoBackForSession(sessionIdStr);
-+    } else if (strcmp(action, "forward") == 0) {
-+        GeckoBridge_GoForwardForSession(sessionIdStr);
 +    }
 +    napi_value result;
 +    napi_get_null(env, &result);
@@ -88769,6 +89481,9 @@ index 0000000000..bc67105d48
 +// 全局日志文件路径,由 GeckoMainThread 在启动时设置
 +// 使用应用沙箱目录(/data/storage/el2/base/haps/entry/files/),应用有写权限
 +static std::string gLogFilePath = "/data/storage/el2/base/haps/entry/files/gecko_debug.txt";
++// Daily builds must not write debug files or change permissions. All file
++// diagnostics are opt-in via <files>/diag.on (created by --ps diag 1).
++static std::atomic<bool> gDiagFileLogging{false};
 +
 +// 获取线程 ID(跨平台兼容写法)
 +static int GeckoGetTid() {
@@ -88776,6 +89491,9 @@ index 0000000000..bc67105d48
 +}
 +
 +static void WriteLogFile(const char* fmt, ...) {
++    if (!gDiagFileLogging.load(std::memory_order_relaxed)) {
++        return;
++    }
 +    // v226(审计C5): 持久 FILE* + 互斥 + 节流 flush(对齐 OHOS_DiagLog 的
 +    // v172 优化)。原实现每条 fopen+fflush+fclose(路径解析+inode+同步落盘),
 +    // 24 个调用点含 Gecko 主线程/IME 高频路径。崩溃尾部 ≤250ms 丢失可接受。
@@ -88892,8 +89610,20 @@ index 0000000000..bc67105d48
 +    OH_LOG_INFO(LOG_APP, "Gecko 主线程启动, soDir=%{public}s, greDir=%{public}s, URL=%{public}s",
 +                soDir.c_str(), greDir.c_str(), initialUrl.c_str());
 +
++    // Opt-in file diagnostics: only when the app created <files>/diag.on.
++    // In normal daily use no debug file is opened, no permission is widened and
++    // verbose C++/JS diagnostics compiled into libxul/libgeckoview stay silent.
++    const bool diagFileOn = (access("/data/storage/el2/base/haps/entry/files/diag.on", F_OK) == 0);
++    gDiagFileLogging.store(diagFileOn, std::memory_order_relaxed);
++    if (diagFileOn) {
++        setenv("OHOS_DIAG_LOG", "1", 1);
++    } else {
++        unsetenv("OHOS_DIAG_LOG");
++    }
++
 +    // OHOS 诊断(v33):设置 umask(0) 确保诊断日志文件权限为 0666,
 +    // 使 hdc shell 能读取日志文件(否则沙箱权限限制导致 file recv 失败)。
++    if (diagFileOn) {
 +    umask(0);
 +
 +    // 设置日志文件路径到应用沙箱(应用有写权限)
@@ -88938,6 +89668,7 @@ index 0000000000..bc67105d48
 +    WriteLogFile("==================== GeckoMainThread 启动 ====================");
 +    WriteLogFile("[INIT] soDir=%s, greDir=%s, URL=%s, tid=%d",
 +                 soDir.c_str(), greDir.c_str(), initialUrl.c_str(), GeckoGetTid());
++    }  // if (diagFileOn)
 +
 +    // v214: OHOS QoS 标记(鸿蒙 CPU 特性)。本线程运行 XRE_main,承载
 +    // 触摸输入分发/布局/主线程滚动(wheel 合成)全链路,是跟手性关键路径。
@@ -89055,12 +89786,30 @@ index 0000000000..bc67105d48
 +    //   用于诊断 HTTP 请求反复触发但无响应数据到达的根因。
 +    //   v47 修复 dirtyRects 后 SwapBuffers 已正常,但页面内容(HTTP 响应)
 +    //   未到达,渲染的是空白 geckoview.xhtml。需要网络层日志定位连接失败原因。
++    // Diagnostic logging is opt-in via <files>/diag.on (created by the app when
++    // launched with --ps diag). nsHttp:5 alone used to write hundreds of MB in a
++    // long session, which made the app's cache look huge.
 +    std::string logFilePath = "/data/storage/el2/base/haps/entry/files/gecko_nspr.txt";
-+    setenv("NSPR_LOG_MODULES", "timestamp,nsWindow:5,nsWidgetFactory:5,XREMain:5,widget:5,Compositor:5,WebRender:5,gl:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
-+    setenv("NSPR_LOG_FILE", logFilePath.c_str(), 1);
-+    setenv("MOZ_LOG", "timestamp,widget:5,Compositor:5,WebRender:5,gl:5,gfx:5,DomRef:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
-+    setenv("MOZ_LOG_MODULES", "timestamp,widget:5,Compositor:5,WebRender:5,gl:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
-+    setenv("MOZ_LOG_FILE", logFilePath.c_str(), 1);
++    if (diagFileOn) {
++      // Bound the log size across runs.
++      const std::string mozLog = logFilePath + ".moz_log";
++      struct stat stLog {};
++      if (stat(mozLog.c_str(), &stLog) == 0 && stLog.st_size > (64LL << 20)) {
++        unlink(mozLog.c_str());
++      }
++      setenv("NSPR_LOG_MODULES", "timestamp,nsWindow:5,nsWidgetFactory:5,XREMain:5,widget:5,Compositor:5,WebRender:5,gl:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
++      setenv("NSPR_LOG_FILE", logFilePath.c_str(), 1);
++      setenv("MOZ_LOG", "timestamp,widget:5,Compositor:5,WebRender:5,gl:5,gfx:5,DomRef:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
++      setenv("MOZ_LOG_MODULES", "timestamp,widget:5,Compositor:5,WebRender:5,gl:5,nsHttp:5,nsSocketTransport:5,nsHostResolver:5,pipnss:5", 1);
++      setenv("MOZ_LOG_FILE", logFilePath.c_str(), 1);
++    } else {
++      unsetenv("NSPR_LOG_MODULES");
++      unsetenv("NSPR_LOG_FILE");
++      unsetenv("MOZ_LOG");
++      unsetenv("MOZ_LOG_MODULES");
++      unsetenv("MOZ_LOG_FILE");
++      unlink((logFilePath + ".moz_log").c_str());
++    }
 +
 +    // 设置 OHOS_INITIAL_URL 环境变量,供 geckoview.js 的 startup() 读取。
 +    //
@@ -89089,7 +89838,7 @@ index 0000000000..bc67105d48
 +    //      GeckoBridge_SaveProfilerProfile,在 Gecko 主线程落盘并停止采样;
 +    //   3) 实际初始 URL 替换为默认首页,避免捕获 URI 被当页面加载。
 +    std::string effectiveUrl = initialUrl;
-+    if (initialUrl.rfind("airweb-profiler-capture", 0) == 0) {
++    if (diagFileOn && initialUrl.rfind("airweb-profiler-capture", 0) == 0) {
 +        int secs = 45;
 +        const size_t qpos = initialUrl.find('?');
 +        if (qpos != std::string::npos &&
@@ -89141,7 +89890,7 @@ index 0000000000..bc67105d48
 +
 +    // 写标记文件:确认 XRE_main 调用前 Gecko 线程已到达此处
 +    // 标记文件写到应用沙箱(应用有写权限)
-+    {
++    if (diagFileOn) {
 +        std::string beforeMarker = "/data/storage/el2/base/haps/entry/files/before_xre_main";
 +        FILE* fp = fopen(beforeMarker.c_str(), "w");
 +        if (fp) {
@@ -89358,7 +90107,7 @@ index 0000000000..bc67105d48
 +                 envNsprLog ? envNsprLog : "(null)");
 +
 +    // 验证 gecko_nspr.txt 文件可写性(测试沙箱目录权限)
-+    {
++    if (diagFileOn) {
 +        FILE* testFp = fopen("/data/storage/el2/base/haps/entry/files/gecko_nspr.txt", "w");
 +        if (testFp) {
 +            fprintf(testFp, "[TEST] geckoview.cpp 写入测试, timestamp=%ld\n", time(nullptr));
@@ -89371,7 +90120,7 @@ index 0000000000..bc67105d48
 +
 +    // 在调用 XRE_main 之前写入 gecko_xre_diag.txt,确认 GeckoMainThread 已到达调用位置
 +    // 同时验证 gecko_xre_diag.txt 文件可写性(排除 fopen 权限问题)
-+    {
++    if (diagFileOn) {
 +        FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a");
 +        if (diagFp) {
 +            struct timespec diagTs;
@@ -89396,7 +90145,7 @@ index 0000000000..bc67105d48
 +    OH_LOG_INFO(LOG_APP, "XRE_main 返回, 结果: %{public}d", result);
 +
 +    // XRE_main 返回后写入 gecko_xre_diag.txt
-+    {
++    if (diagFileOn) {
 +        FILE* diagFp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a");
 +        if (diagFp) {
 +            struct timespec diagTs;
@@ -89409,7 +90158,7 @@ index 0000000000..bc67105d48
 +
 +    // 写标记文件:确认 XRE_main 已返回
 +    // 注意:标记文件写在沙箱根目录(与日志搬运器检查路径一致)
-+    {
++    if (diagFileOn) {
 +        std::string afterMarker = "/data/storage/el2/base/haps/entry/files/after_xre_main";
 +        FILE* fp = fopen(afterMarker.c_str(), "w");
 +        if (fp) {
@@ -91513,7 +92262,8 @@ index 0000000000..bc67105d48
 +    }
 +    char sessionIdStr[32];
 +    snprintf(sessionIdStr, sizeof(sessionIdStr), "%d", sessionId);
-+    GeckoBridge_LoadURLForSession(sessionIdStr, url);
++    // OHOS multi-tab fix: route through geckoview.js TabManager keyed by session object.
++    GeckoBridge_CallTabManager("load", sessionIdStr, url);
 +    napi_value result;
 +    napi_get_null(env, &result);
 +    return result;
@@ -123086,10 +123836,10 @@ index 8021fceb82..d3095a5472 100644
  #define HWCAP_V (1 << ('V' - 'A'))
  #endif
 diff --git a/toolkit/components/DefaultCLH.sys.mjs b/toolkit/components/DefaultCLH.sys.mjs
-index 2603c5a50c..c0050a8785 100644
+index 2603c5a50c..9975b86d37 100644
 --- a/toolkit/components/DefaultCLH.sys.mjs
 +++ b/toolkit/components/DefaultCLH.sys.mjs
-@@ -34,7 +34,23 @@ nsDefaultCLH.prototype = {
+@@ -34,7 +34,32 @@ nsDefaultCLH.prototype = {
  
    /* nsICommandLineHandler */
  
@@ -123097,6 +123847,15 @@ index 2603c5a50c..c0050a8785 100644
 +  // 解决 dump()/console.error 在 OHOS 上不被 hilog 捕获的问题。
 +  async _ohosDiag(msg) {
 +    try {
++      // Opt-in diagnostics only (--ps diag 1 creates diag.on). Normal daily
++      // runs must not append to ohos_diag.txt.
++      if (
++        !(await IOUtils.exists(
++          "/data/storage/el2/base/haps/entry/files/diag.on"
++        ))
++      ) {
++        return;
++      }
 +      const path = "/data/storage/el2/base/haps/entry/files/ohos_diag.txt";
 +      const ts = new Date().getTime() / 1000;
 +      const line = `[DefaultCLH ${ts.toFixed(3)}] ${msg}\n`;
@@ -123113,7 +123872,7 @@ index 2603c5a50c..c0050a8785 100644
      var printDir;
      while ((printDir = cmdLine.handleFlagWithParam("print-xpcom-dir", false))) {
        var out = 'print-xpcom-dir("' + printDir + '"): ';
-@@ -95,18 +111,24 @@ nsDefaultCLH.prototype = {
+@@ -95,18 +120,24 @@ nsDefaultCLH.prototype = {
      // if the pref is missing, ignore the exception
      try {
        var chromeURI = prefs.getCharPref("toolkit.defaultChromeURI");
@@ -126391,10 +127150,18 @@ index 67a67b0f58..a05ca5c849 100644
          "nsNativeTheme.cpp",
      ]
 diff --git a/widget/nsBaseAppShell.cpp b/widget/nsBaseAppShell.cpp
-index 632f38478c..24ae8a07d7 100644
+index 632f38478c..d3713a9af9 100644
 --- a/widget/nsBaseAppShell.cpp
 +++ b/widget/nsBaseAppShell.cpp
-@@ -15,6 +15,26 @@
+@@ -4,6 +4,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "base/message_loop.h"
++#include <cstdlib>
+ 
+ #include "nsBaseAppShell.h"
+ #include "nsExceptionHandler.h"
+@@ -15,6 +16,29 @@
  #include "mozilla/Services.h"
  #include "nsXULAppAPI.h"
  
@@ -126405,6 +127172,9 @@ index 632f38478c..24ae8a07d7 100644
 +// 定位 appStartup->Run 过早退出的根因(谁调用了 Exit)。
 +// 注意:不使用 backtrace(),因为 OHOS musl libc 可能不支持 unwind table。
 +static void ohosDiagShell(const char* tag, const char* msg) {
++  if (!getenv("OHOS_DIAG_LOG")) {
++    return;
++  }
 +  FILE* fp = fopen("/data/storage/el2/base/haps/entry/files/gecko_xre_diag.txt", "a");
 +  if (fp) {
 +    struct timespec ts;
@@ -126421,7 +127191,7 @@ index 632f38478c..24ae8a07d7 100644
  // When processing the next thread event, the appshell may process native
  // events (if not in performance mode), which can result in suppressing the
  // next thread event for at most this many ticks:
-@@ -142,11 +162,13 @@ NS_IMETHODIMP
+@@ -142,11 +166,13 @@ NS_IMETHODIMP
  nsBaseAppShell::Run(void) {
    NS_ENSURE_STATE(!mRunning);  // should not call Run twice
    mRunning = true;
@@ -126435,7 +127205,7 @@ index 632f38478c..24ae8a07d7 100644
    NS_ProcessPendingEvents(thread);
  
    mRunning = false;
-@@ -155,7 +177,9 @@ nsBaseAppShell::Run(void) {
+@@ -155,7 +181,9 @@ nsBaseAppShell::Run(void) {
  
  NS_IMETHODIMP
  nsBaseAppShell::Exit(void) {
@@ -126445,7 +127215,7 @@ index 632f38478c..24ae8a07d7 100644
      MessageLoop::current()->Quit();
    }
    mExiting = true;
-@@ -308,6 +332,7 @@ NS_IMETHODIMP
+@@ -308,6 +336,7 @@ NS_IMETHODIMP
  nsBaseAppShell::Observe(nsISupports* subject, const char* topic,
                          const char16_t* data) {
    NS_ASSERTION(!strcmp(topic, NS_XPCOM_SHUTDOWN_OBSERVER_ID), "oops");
@@ -130051,10 +130821,10 @@ index 0000000000..7d022c8a99
 +#endif  // widget_openharmony_OHOSMenuBridge_h__
 diff --git a/widget/openharmony/OHOSNativeWindowBridge.cpp b/widget/openharmony/OHOSNativeWindowBridge.cpp
 new file mode 100644
-index 0000000000..e8bb4c9ed1
+index 0000000000..4c56e689a3
 --- /dev/null
 +++ b/widget/openharmony/OHOSNativeWindowBridge.cpp
-@@ -0,0 +1,1863 @@
+@@ -0,0 +1,1872 @@
 +/* -*- Mode: C++; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 2 -*-
 + * This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -130143,6 +130913,15 @@ index 0000000000..e8bb4c9ed1
 +                                      uint32_t aEveryM);
 +
 +extern "C" void OHOS_DiagLog(const char* fmt, ...) {
++  // File diagnostics are opt-in (geckoview.cpp sets OHOS_DIAG_LOG only when
++  // <files>/diag.on exists). Normal daily runs must not write debug logs.
++  static int sDiagEnabled = -1;
++  if (sDiagEnabled < 0) {
++    sDiagEnabled = getenv("OHOS_DIAG_LOG") ? 1 : 0;
++  }
++  if (!sDiagEnabled) {
++    return;
++  }
 +  static FILE* sDiagFile = nullptr;
 +  static std::mutex sDiagMutex;
 +  static int64_t sLastFlushMs = 0;
@@ -135020,10 +135799,10 @@ index 0000000000..b67a1851d7
 +}
 diff --git a/widget/openharmony/OHOSView.cpp b/widget/openharmony/OHOSView.cpp
 new file mode 100644
-index 0000000000..80daf68635
+index 0000000000..db5a06ce37
 --- /dev/null
 +++ b/widget/openharmony/OHOSView.cpp
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,488 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*-
 + * vim: set ts=8 sts=2 et sw=2 tw=80:
 + * This Source Code Form is subject to the terms of the Mozilla Public
@@ -135466,6 +136245,17 @@ index 0000000000..80daf68635
 +      methodName = "createBrowserForSession";
 +      JS::RootedString urlStr(cx, JS_NewStringCopyZ(cx, mUrl.get()));
 +      args[1].setString(urlStr ? urlStr : JS_GetEmptyString(cx));
++    } else if (mAction.EqualsLiteral("load")) {
++      // OHOS multi-tab fix: navigate the browser object mapped to this session.
++      methodName = "loadURLInSession";
++      JS::RootedString urlStr(cx, JS_NewStringCopyZ(cx, mUrl.get()));
++      args[1].setString(urlStr ? urlStr : JS_GetEmptyString(cx));
++    } else if (mAction.EqualsLiteral("reload") ||
++               mAction.EqualsLiteral("back") ||
++               mAction.EqualsLiteral("forward")) {
++      methodName = "navigateSession";
++      JS::RootedString actionStr(cx, JS_NewStringCopyZ(cx, mAction.get()));
++      args[1].setString(actionStr ? actionStr : JS_GetEmptyString(cx));
 +    } else if (mAction.EqualsLiteral("switch")) {
 +      methodName = "switchSession";
 +    } else if (mAction.EqualsLiteral("close")) {
@@ -140088,23 +140878,25 @@ index 4529b74c7e..4a19a92f2d 100644
          "AvailableMemoryWatcherLinux.cpp",
      ]
 diff --git a/xpcom/build/Omnijar.cpp b/xpcom/build/Omnijar.cpp
-index b904c224d4..850fdca1c3 100644
+index b904c224d4..13a8db2402 100644
 --- a/xpcom/build/Omnijar.cpp
 +++ b/xpcom/build/Omnijar.cpp
-@@ -6,6 +6,7 @@
+@@ -5,7 +5,9 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
  
  #include "Omnijar.h"
++#include <cstdlib>
  
 +#include <cstdio>  // OHOS 诊断:fprintf/fopen/fclose for 文件诊断日志
  #include "nsDirectoryService.h"
  #include "nsDirectoryServiceDefs.h"
  #include "mozilla/GeckoArgs.h"
-@@ -102,6 +103,20 @@ nsresult Omnijar::InitOne(nsIFile* aPath, Type aType) {
+@@ -102,6 +104,20 @@ nsresult Omnijar::InitOne(nsIFile* aPath, Type aType) {
    sOuterReader[aType] = outerReader;
    sPath[aType] = file;
  
-+  // OHOS 诊断(v38):输出 Omnijar::InitOne 成功信息到文件
-+  {
++  // OHOS 诊断(v38):输出 Omnijar::InitOne 成功信息到文件(仅 --ps diag)
++  if (getenv("OHOS_DIAG_LOG")) {
 +    nsAutoCString pathStr;
 +    if (file) {
 +      file->GetNativePath(pathStr);

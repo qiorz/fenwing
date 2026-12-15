@@ -20,6 +20,8 @@ export struct DownloadsView {
   };
   onOpen: (id: string) => void = () => {
   };
+  onExport: (id: string) => void = () => {
+  };
   onClear: () => void = () => {
   };
 
@@ -138,6 +140,14 @@ export struct DownloadsView {
                       .fontColor('#A8E6B0')
                       .onClick(() => {
                         this.onOpen(record.id);
+                      })
+                    Button('导出')
+                      .fontSize(12)
+                      .height(28)
+                      .backgroundColor('#243043')
+                      .fontColor('#CFE0FF')
+                      .onClick(() => {
+                        this.onExport(record.id);
                       })
                   }
                   if (record.state === DownloadState.DOWNLOADING || record.state === DownloadState.QUEUED) {

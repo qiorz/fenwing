@@ -12,7 +12,7 @@ export struct SettingsView {
   @Prop imagesEnabled: boolean = true;
   @Prop doNotTrack: boolean = true;
   @Prop privateByDefault: boolean = false;
-  @Prop searchEngine: string = 'DuckDuckGo';
+  @Prop searchEngine: string = 'Bing';
   @Prop accountName: string = '';
   @Prop engineLabel: string = '';
   @Prop uaMode: string = 'standard';
@@ -142,7 +142,7 @@ export struct SettingsView {
           .width('100%')
           .margin({ top: 6 })
         Row({ space: 8 }) {
-          TextInput({ text: this.engineDraft, placeholder: '搜索引擎名称' })
+          TextInput({ text: this.engineDraft, placeholder: 'Bing / Baidu / Google 或 https://…?q=%s' })
             .fontSize(13)
             .height(38)
             .backgroundColor('#1C1C26')
