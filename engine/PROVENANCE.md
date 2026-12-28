@@ -14,7 +14,7 @@
   （gitcode，OpenHarmonyPCDeveloper），MPL-2.0。本工程的内核树以它的 v271 适配层为蓝本，在 `5836a062`
   基线上继续大量调试与功能修补。
 - `engine/patches/firefox-ohos-gecko-5836a06272.patch` 是**本工程实际构建的那棵树**的完整快照
-  （2026-12-15，1145 个文件），不是社区仓库的提交序列，也不代表社区官方版本。
+  （2026-12-28，1146 个文件），不是社区仓库的提交序列，也不代表社区官方版本。
 - 社区全量补丁为 CRLF 且上下文已漂移，无法整体干净 `git apply` 后做增量切分，因此采用整树补丁。
 - 若要追溯某个子系统「最初是谁写的」，请优先参考社区仓库；本补丁只保证能精确复现本工程构建的树。
 
@@ -32,10 +32,14 @@
   日志 opt-in 与存储清理；进度条防闪烁。
 - 2026-12-15：继续修改引擎（硬解/日志/资源/WeRender 等 20+ 文件）并重编 `obj-hw`；应用侧加入
   下载导出/打开、搜索引擎选择、IME Enter 提交、键盘尺寸同步 Surface、存储守卫等（`1.4.0-dev.24`）。
+- 2026-12-28（dev.29）：`Document.cpp` / `WindowGlobalChild.cpp` 放宽单进程 OHOS 下 COOP+COEP 诊断断言
+  （修复 Speedometer 3.1 闪退）；应用 `EntryAbility.ets` 默认重新开启 WebGL2 并设置 GLES 优先；
+  重编 `obj-hw`（19:16，`libxul.so` sha256 `d0a3e245…`）。
 
 ## 4. 二进制产物
 
-`Releases` 里的 `fenwing-engine-1.4.0-dev.24.zip` 由上述树编译（2026-12-15 20:27 的 `obj-hw`）：
+`Releases` 里的 `fenwing-engine-1.4.0-dev.29.zip` 由上述树编译（2026-12-28 19:16 的 `obj-hw`）；
+同版本还有**未签名** HAP/HSP（由本仓库 `app/` 在 12-28 19:30 打包，签名方法与注意见 `docs/UNSIGNED-PACKAGES.md`）：
 
 | 文件 | 说明 |
 |---|---|

@@ -18992,7 +18992,7 @@ index 34e06ce332..5f2a7fe190 100644
      Classes += [
          # Android has its own externel-helper-app-service, so we omit
 diff --git a/dom/base/Document.cpp b/dom/base/Document.cpp
-index b90f5c9c22..e574379488 100644
+index b90f5c9c22..7c774b2929 100644
 --- a/dom/base/Document.cpp
 +++ b/dom/base/Document.cpp
 @@ -3511,6 +3511,16 @@ bool Document::IsCallerChromeOrAddon(JSContext* aCx, JSObject* aObject) {
@@ -19012,7 +19012,41 @@ index b90f5c9c22..e574379488 100644
    auto requireCORP =
        nsILoadInfo::OPENER_POLICY_SAME_ORIGIN_EMBEDDER_POLICY_REQUIRE_CORP;
  
-@@ -11613,8 +11623,8 @@ bool Document::IsScriptEnabled() const {
+@@ -3656,7 +3666,32 @@ nsresult Document::StartDocumentLoad(const char* aCommand, nsIChannel* aChannel,
+     CheckIsBadPolicy(policy, docShell->GetBrowsingContext(), aChannel);
+ 
+     // Setting the opener policy on a discarded context has no effect.
+-    Unused << docShell->GetBrowsingContext()->SetOpenerPolicy(policy);
++#ifdef __OHOS__
++    // OHOS single-process port: a fresh top-level BrowsingContext lives in a
++    // non-isolated BrowsingContextGroup, while a COOP same-origin + COEP
++    // require-corp response maps to OPENER_POLICY_SAME_ORIGIN_EMBEDDER_POLICY_
++    // REQUIRE_CORP (17). Upstream CanSet rejects 0->17, and BrowsingContext::
++    // Commit turns that failed validation into MOZ_CRASH (SIGSEGV), killing
++    // pages such as browserbench.org/Speedometer3.1 during navigation.
++    // This port cannot recreate the context in an isolated content process;
++    // keep the context's existing policy instead of aborting. Cross-origin
++    // isolation / SharedArrayBuffer gating remains unavailable (same as
++    // before), but the page loads normally.
++    auto* ohosBC = docShell->GetBrowsingContext();
++    const bool ohosRejectedPolicyTransition =
++        policy == nsILoadInfo::
++                      OPENER_POLICY_SAME_ORIGIN_EMBEDDER_POLICY_REQUIRE_CORP &&
++        ohosBC->GetOpenerPolicy() != policy;
++    if (ohosRejectedPolicyTransition) {
++      fprintf(stderr,
++              "[OHOS_COOP] skip unsupported opener policy transition old=%d new=%d\n",
++              (int)ohosBC->GetOpenerPolicy(), (int)policy);
++      fflush(stderr);
++    } else
++#endif
++    {
++      Unused << docShell->GetBrowsingContext()->SetOpenerPolicy(policy);
++    }
+   }
+ 
+   // The CSP directives upgrade-insecure-requests as well as
+@@ -11613,8 +11648,8 @@ bool Document::IsScriptEnabled() const {
      return false;
    }
  
@@ -19986,6 +20020,44 @@ index 7c3fd341d9..c1894abdbe 100644
  struct SystemFontListEntry {
      nsCString familyName;
      nsCString faceName;
+diff --git a/dom/ipc/WindowGlobalChild.cpp b/dom/ipc/WindowGlobalChild.cpp
+index c117a94c44..9275093158 100644
+--- a/dom/ipc/WindowGlobalChild.cpp
++++ b/dom/ipc/WindowGlobalChild.cpp
+@@ -4,6 +4,7 @@
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++#include <cstdio>
+ #include "mozilla/dom/WindowGlobalChild.h"
+ 
+ #include "mozilla/AntiTrackingUtils.h"
+@@ -92,8 +93,25 @@ already_AddRefed<WindowGlobalChild> WindowGlobalChild::Create(
+       loadInfo->GetExternalContentPolicyType() ==
+           ExtContentPolicy::TYPE_DOCUMENT &&
+       NS_SUCCEEDED(httpChan->GetCrossOriginOpenerPolicy(&policy))) {
++#ifndef __OHOS__
+     MOZ_DIAGNOSTIC_ASSERT(policy ==
+                           aWindow->GetBrowsingContext()->GetOpenerPolicy());
++#else
++    // OHOS single-process port keeps the existing opener policy when the
++    // network response requests REQUIRE_CORP (see Document::StartDocumentLoad).
++    // The diagnostic equality with the raw response policy therefore does not
++    // hold; aborting here would kill every COOP+COEP page such as Speedometer.
++    if (policy != aWindow->GetBrowsingContext()->GetOpenerPolicy()) {
++      static std::atomic<int> sOhosCoopSkip{0};
++      if (sOhosCoopSkip.fetch_add(1) < 8) {
++        fprintf(stderr,
++                "[OHOS_COOP] WindowGlobalChild policy mismatch response=%d context=%d (allowed for single-process port)\n",
++                (int)policy,
++                (int)aWindow->GetBrowsingContext()->GetOpenerPolicy());
++        fflush(stderr);
++      }
++    }
++#endif
+   }
+ #endif
+ 
 diff --git a/dom/media/CubebUtils.cpp b/dom/media/CubebUtils.cpp
 index 8b6621b4b8..85fca90da0 100644
 --- a/dom/media/CubebUtils.cpp

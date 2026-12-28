@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.example.firefoxport",
     "vendor": "example",
-    "versionCode": 1000424,
-    "versionName": "1.4.0-dev.24",
+    "versionCode": 1000429,
+    "versionName": "1.4.0-dev.29",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

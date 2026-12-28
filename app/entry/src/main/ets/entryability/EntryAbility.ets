@@ -457,13 +457,17 @@ export default class EntryAbility extends UIAbility {
       GeckoViewBoot.setBoolPref('browser.dom.window.dump.enabled', true);
       GeckoViewBoot.setBoolPref('javascript.options.jit_trustedprincipals', true);
     }
-    // WebGL2 context creation fails on this device (EGL_BAD_PARAMETER, Maleoon GPU);
-    // pages that call getContext('webgl2') and abort on failure (e.g. bilibili.com
-    // home) render blank. Keep WebGL1, disable WebGL2 by default;
-    // pass --ps webgl2 1 to test WebGL2.
-    if (AppStorage.get<boolean>('webgl2On') !== true) {
-      GeckoViewBoot.setBoolPref('webgl.enable-webgl2', false);
-    }
+    // WebGL2 is ON by default (2026-12-28). The earlier port-wide disable was
+    // based on a misdiagnosed compositor EGL error: Maleoon 916B creates ES3
+    // WebGL2 contexts, compiles GLSL ES 3.00 shaders and draws correctly on this
+    // tablet. Disabling WebGL2 broke many normal sites. Keep explicit escape
+    // hatches: --ps nowebgl2 1 (or --ps nowebgl 1) turns WebGL2 off for A/B.
+    const webgl2Requested: boolean = AppStorage.get<boolean>('nowebgl2') !== true &&
+      AppStorage.get<boolean>('nowebgl') !== true;
+    GeckoViewBoot.setBoolPref('webgl.enable-webgl2', webgl2Requested);
+    // OHOS has only GLES; preferring it avoids a wasted desktop-GL attempt and
+    // the benign "Failed to create EGLContext 0x300c" first-attempt noise.
+    GeckoViewBoot.setBoolPref('gfx.egl.prefer-gles.enabled', true);
 
     if (AppStorage.get<boolean>('nohevc') === true) {
       GeckoViewBoot.setBoolPref('media.ohos.hw_decode.hevc', false);
@@ -548,7 +552,10 @@ export default class EntryAbility extends UIAbility {
           fs.mkdirSync(profDir);
         } catch (mkdirError) {
         }
-        let userJs: string = 'user_pref("webgl.enable-webgl2", false);\n' +
+        const webgl2ForUserJs: boolean = AppStorage.get<boolean>('nowebgl2') !== true &&
+          AppStorage.get<boolean>('nowebgl') !== true;
+        let userJs: string = 'user_pref("webgl.enable-webgl2", ' + (webgl2ForUserJs ? 'true' : 'false') + ');\n' +
+          'user_pref("gfx.egl.prefer-gles.enabled", true);\n' +
           'user_pref("ohos.menu.native_overlay", true);\n' +
           'user_pref("media.ohos.hw_decode", true);\n' +
           'user_pref("javascript.enabled", true);\n' +

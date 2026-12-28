@@ -4,7 +4,17 @@
 > 当前状态以仓库根 [README](../README.md) 的「已知问题」与下面两份审计为准。
 > 产品名：**Fenwing**（原名 Firefox for HarmonyOS，中途短暂 AirWeb）。
 
-## 最新：2026-12-15 晚 实施与试用修复（当前状态以此为准）
+## 最新：2026-12-28 复杂网页闪退 & WebGL2 修复（当前状态以此为准）
+
+> 12-28 的记录取代 12-15 关于“WebGL2 设备不支持、默认关闭”的结论；`IMPLEMENTATION-20261215.md` 顶部也已更新指向新报告。
+
+| 文档 | 内容 |
+|---|---|
+| [FIX-REPORT-20261228.md](audit-2026-12-28-webgl-crash/FIX-REPORT-20261228.md) | dev.29：Speedometer 3.1 的 COOP+COEP 单进程诊断断言闪退修复；WebGL2 默认开启（真实探针 WebGL1/2 均通过；旧 EGL 日志误判纠正）；B 站首页与原 4K 视频回归；产物指纹 |
+| [final-state-dev29.txt](audit-2026-12-28-webgl-crash/final-state-dev29.txt) | dev.29 设备最终状态（versionCode 1000429、应用数据 139 MB、无调试遗留） |
+| [UNSIGNED-PACKAGES.md](UNSIGNED-PACKAGES.md) | Release 未签名 HAP/HSP 说明、校验值与自行签名/安装步骤 |
+
+## 2026-12-15 晚 实施与试用修复（历史；WebGL2 结论已被 12-28 修正）
 
 > `audit-2026-12-15/` 下的记录写于 12-15 下午到晚上 21:07；`docs/` 里 12-15 中午的复核报告
 > 只反映当时状态（当时发现的 P0 硬解循环卡死已在 dev.10 修复）。独立审计 findings 也已收入
