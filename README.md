@@ -23,12 +23,15 @@ Gecko 142 (mozilla-central `5836a062`) · HarmonyOS 7 / API 26 · arm64-v8a · M
 > growth, single process, and cross-origin isolation (SAB) is not implemented. Releases now carry
 > **unsigned HAP/HSP packages** (sign with your own certificate to install) plus the engine binary
 > bundle. Engine binaries are not stored in Git.
+> **Development on the current Gecko 142 kernel has stopped; the next step is an upgrade to Firefox ESR 153.**
 
 > **项目状态（2026-12-28 晚）**
 > - 项目持续推进。用户已实际使用满 7 天；期间新发现的 **Speedometer 3.1 闪退**与 **WebGL2 被应用层默认禁用**问题已在 **`1.4.0-dev.29`（versionCode `1000429`）** 修复并上机验证。
 > - 本仓库同步到本地 12-28 19:30 的构建：应用 `1.4.0-dev.29`，引擎 `libxul.so` 为 19:16 重编（含 COOP 修复，sha256 `d0a3e245…`），`omni.ja` 与 `libgeckoview.so` 与 12-15 相同。
 > - Release 现在提供**未签名** `entry-default-unsigned.hap` + `gecko-default-unsigned.hsp`（需自行签名后安装）以及引擎包；不再只发布引擎包。带签名的调试包仍不公开（绑定本机证书/设备）。
 > - 仍是自用内测：单进程、无崩溃上报、283.8 MB（签名 HSP）；开放问题见下方「已知问题」。
+>
+> **后续计划**：目前基于当前内核（Gecko 142）不再继续开发，之后将升级到 **ESR 153**。
 
 > **关于名字**：原名 “Firefox for HarmonyOS”，2026-11-18 按合规要求去掉 Firefox 品牌，
 > 先定名 AirWeb（重名），同日改用 **Fenwing**。仓库地址 [`qiorz/fenwing`](https://github.com/qiorz/fenwing)，
