@@ -1,0 +1,20 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# OHOS 移植自 mobile/android/modules/geckoview/moz.build。
+# 提供 AndroidLog.sys.mjs 模块,封装 __android_log_write 为
+# Log.sys.mjs appender。在 OHOS 上 liblog.so 仍可用(OHOS 复用
+# Android log 套件),故该模块原样可用。
+
+EXTRA_JS_MODULES += [
+    "AndroidLog.sys.mjs",
+    "FenwingAddons.sys.mjs",
+]
+
+FINAL_TARGET_FILES.modules.fenwing.motion += [
+    "motion/manifest.json",
+    "motion/motion.css",
+]

@@ -1,0 +1,26 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+JAR_MANIFESTS += ["jar.mn"]
+
+EXTRA_JS_MODULES += [
+    "ExtensionBrowsingData.sys.mjs",
+]
+
+EXTRA_COMPONENTS += [
+    "extensions-mobile.manifest",
+]
+
+# OpenHarmony: browser/ is built alongside mobile/shared. The desktop
+# extensions-browser.manifest and mobile extensions-mobile.manifest register
+# overlapping WebExtension schema blobs (browserAction/browsingData/tabs), which
+# breaks extension manifest loading at runtime. Desktop chrome is used on OHOS,
+# so omit the mobile schema manifest.
+if CONFIG["MOZ_BUILD_APP"] == "mobile/ohos":
+    EXTRA_COMPONENTS.remove("extensions-mobile.manifest")
+
+DIRS += ["schemas"]
+
+MOCHITEST_MANIFESTS += ["test/mochitest/mochitest.toml"]
+XPCSHELL_TESTS_MANIFESTS += ["test/xpcshell/xpcshell.toml"]

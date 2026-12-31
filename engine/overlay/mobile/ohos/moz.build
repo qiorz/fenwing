@@ -1,0 +1,58 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can get one at http://mozilla.org/mozilla.org/MPL/2.0/.
+
+with Files("**"):
+    BUG_COMPONENT = ("GeckoView", "General")
+    SCHEDULES.exclusive = ["ohos"]
+
+# OpenHarmony 项目构建配置
+#
+# 与 mobile/android 不同,OpenHarmony 没有 Java/Gradle 层:
+#   - 内核核心(Gecko)由 toolkit/app.mozbuild 统一编译进 libxul.so
+#   - NAPI 桥接(GeckoView 模块入口)在 ports/ohos/ 单独产出 libgeckoview.so
+#   - HAP 打包由外部 hvigorw(OhosWeb 项目)完成
+# 因此本 moz.build 不再 include geckoview/src/main 或 modules/themes。
+
+config_keys = (
+    "MOZ_OHOS_CONTENT_SERVICE_COUNT",
+)
+
+# mobile/shared 提供 GeckoView 共享组件(GeckoViewHistory、GeckoViewNavigation 等),
+# 其中 GeckoViewHistory 注册了 components::History,docshell 等模块依赖它。
+# 不包含会导致 components::History 缺失而编译失败。
+DIRS += [
+    "/mobile/shared",
+]
+
+# OpenHarmony 平台偏好设置。
+# 关键:00-geckoview-prefs.js 设置 toolkit.defaultChromeURI,让 DefaultCLH.sys.mjs
+# 在 cmdLine->Run 时创建第一个 chrome 窗口(geckoview.xhtml)。不打包此文件会导致
+# DefaultCLH 因 pref 缺失静默跳过 OpenWindow,无窗口、无渲染。
+# 参照 mobile/android/app/moz.build:22-24 的 Android 写法。
+#
+# v36:geckoview-prefs.js 已扩展为完整版(移植自 mobile/android/app/geckoview-prefs.js),
+# 含 #filter dumbComments emptyLines substitution 预处理指令,故改用 PP_FILES。
+# 不加 DEFINES,因为文件内无 @APP_NAME@ 等替换符(已移除所有 Android 专属 pref)。
+#
+# v140:更名 00- 前缀——libpref 逆字母序加载 defaults/pref/*.js(小者后加载生效),
+# 原名 g>f 被 firefox.js 后加载覆盖,平台覆盖项全失效;00- 前缀最小,最后加载。
+FINAL_TARGET_PP_FILES.defaults.pref += [
+    "00-geckoview-prefs.js",
+]
+
+# GeckoView 平台层资源(CSS 主题 / JS 模块 / 本地化)。
+# 移植自 mobile/android/{themes,modules,locales}/geckoview,移除 JNI 依赖。
+# - themes/geckoview:chrome://geckoview/skin/ 主题(config.css + 7 个 SVG 图标)
+# - modules/geckoview:AndroidLog.sys.mjs(封装 __android_log_write 为 Log.sys.mjs appender)
+# - locales:l10n 清单(jar.mn / l10n.toml / all-locales / filter.py / en-US/*.ftl)
+# - components/geckoview:GeckoView 平台 XPCOM 组件(OHOS stub 版,见该目录 moz.build)
+DIRS += [
+    "components/geckoview",
+    "modules/geckoview",
+    "themes/geckoview",
+    "locales",
+]
+

@@ -1,0 +1,113 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can get one at http://mozilla.org/mozilla.org/MPL/2.0/.
+
+# OpenHarmony widget 层(stage1: headless 基底)
+#
+# 移植策略(详见 PORTING_PLAN.md):以 widget/headless 为基底打通编译,
+# 产出 libxul.so。本目录只提供 OpenHarmony 平台必需的 AppShell 与组件
+# 注册入口;窗口、合成器、剪贴板、外观、屏幕管理等复用 widget/headless
+# 实现(在 nsAppShell::Init 中注入 HeadlessScreenHelper)。
+#
+# stage2(XComponent+EGL 渲染与输入转发)再在本目录补充 nsWindow、
+# CompositorWidget、GeckoEditableSupport 等,届时解除 headless 依赖。
+
+with Files("**"):
+    BUG_COMPONENT = ("Core", "Widget: OpenHarmony")
+
+UNIFIED_SOURCES += [
+    "AuxvalStub.cpp",
+    "GfxInfo.cpp",
+    "MediaKeysEventSourceFactory.cpp",
+    "nsAppShell.cpp",
+    # P1: 打印 PDF 后端(克隆自 widget/android),nsDeviceContextSpecOHOS 渲染到临时 PDF
+    "nsDeviceContextSpecOHOS.cpp",
+    "nsLookAndFeel.cpp",
+    # P1: 打印设置服务(克隆自 widget/android),默认 kOutputFormatPDF
+    "nsPrintSettingsServiceOHOS.cpp",
+    # v175: 用户空闲服务(Issue 2: SessionSaver 模块加载失败根因)
+    "nsUserIdleServiceOHOS.cpp",
+    "nsWidgetFactory.cpp",
+    "OHOSAlertsService.cpp",
+    # v250: chrome JS 桥(ArkTS chrome 化):ChromeJSCall 同步调用 + 标签状态推送观察者
+    "OHOSChromeBridge.cpp",
+    "OHOSClipboard.cpp",
+    # v118: 下载进度回调跨 .so 桥(单向通知 libxul → ArkTS)
+    "OHOSDownloadBridge.cpp",
+    "OHOSDragService.cpp",
+    "OHOSFilePicker.cpp",
+    # v118: 文件选择器跨 .so 桥(请求转发 + ArkTS 回填派发)
+    "OHOSFilePickerBridge.cpp",
+    "OHOSForceRepaint.cpp",
+    # 通用原生菜单桥:OHOS 下把 XUL menupopup/panel 序列化转发到 ArkTS NativeMenuOverlay
+    # (libxul ↔ libgeckoview ↔ ArkTS,菜单 JSON Gecko→ArkTS + 命令/关闭回填 ArkTS→Gecko)
+    # v155: 从 OHOSRevealBridge 后移至此,修复 UNIFIED_SOURCES 字母序(mozbuild
+    # UnsortedError,v154 会话构建即死于此错,菜单桥因此从未编译部署)。
+    "OHOSMenuBridge.cpp",
+    "OHOSNativeWindowBridge.cpp",
+    # v228: perfHint 场景上报(FAST Kit SchedulingOptimization,dlopen 探测
+    # 降级)。布点:XPCOMInit(APP_LAUNCH BEGIN)/RenderCompositorEGL(首帧 END
+    # +PAGE_DRAWING 窗口)/nsDocShell(PAGE_LOAD),详见文件头注释。
+    "OHOSPerfHint.cpp",
+    # P1: 打印跨 .so 桥(fire-and-forget libxul → ArkTS,nsDeviceContextSpecOHOS)
+    "OHOSPrintBridge.cpp",
+    "OHOSProgressListener.cpp",
+    # P1: 文件 reveal 跨 .so 桥(fire-and-forget libxul → ArkTS,nsLocalFile::Reveal)
+    "OHOSRevealBridge.cpp",
+    "OHOSScreenHelper.cpp",
+    "OHOSSound.cpp",
+    "OHOSURILoader.cpp",
+    "OHOSView.cpp",
+    "stage2_xcomponent/nsWindow.cpp",
+]
+
+# v119: 导出下载进度桥声明到 dist/include,供 libxul 其他目录插桩 include
+# (uriloader/exthandler/nsExternalHelperAppService.cpp 的下载进度回调)。
+EXPORTS += [
+    "OHOSDownloadBridge.h",
+]
+# 通用原生菜单:导出 OHOSMenuBridge.h 到 mozilla/widget/,供
+# layout/xul/nsXULPopupManager.cpp 以 "mozilla/widget/OHOSMenuBridge.h" include 拦截。
+# v155: 原 flat EXPORTS 与该 include 路径不符(编译期 file not found 的第二处),
+# v154 会话从未编译成功即中断,此处一并修复。
+EXPORTS.mozilla.widget += [
+    # v175: nsWindow.cpp(stage2_xcomponent)经 mozilla/widget/ 前缀 include
+    # (对齐 OHOSMenuBridge.h 先例),OnTouchEvent 里调 NoteUserInput 重置 idle。
+    # mozbuild 小写字母序:n* < o*,故排在 OHOSMenuBridge.h 之前。
+    "nsUserIdleServiceOHOS.h",
+    "OHOSMenuBridge.h",
+]
+
+# XPCOM 组件注册
+XPCOM_MANIFESTS += [
+    "components.conf",
+]
+
+LOCAL_INCLUDES += [
+    "/gfx/thebes",
+    "/widget",
+    "/widget/headless",
+    "/widget/openharmony/stage2_xcomponent",
+]
+
+# OHOS NDK 头文件路径(oh_display_manager.h 等)
+# 用 -isystem 避免被 mozbuild 的 LOCAL_INCLUDES 路径校验拦截
+if CONFIG["OS_TARGET"] == "OHOS":
+    CFLAGS += ["-isystem", "%s/usr/include/window_manager" % CONFIG["OHOS_SYSROOT"]]
+    CXXFLAGS += ["-isystem", "%s/usr/include/window_manager" % CONFIG["OHOS_SYSROOT"]]
+    # v137: 鼠标光标样式 OH_Input_SetPointerStyle(由 OHOSNativeWindowBridge.cpp 调用)。
+    # 注意:本目录 FINAL_LIBRARY="xul",此处 LDFLAGS 不传播到 libxul 最终链接,
+    # 实际链接在 toolkit/library/moz.build 的 OS_LIBS("ohinput")。此处保留仅作文档。
+    LDFLAGS += ["-l:libohinput.so"]
+
+include("/ipc/chromium/chromium-config.mozbuild")
+
+# v100: OHOS 系统剪贴板(OHOSClipboard)运行时 dlopen libpasteboard.so/libudmf.so
+# (pasteboard/udmf 头文件无 visibility 属性,Gecko -fvisibility=hidden 下
+# 链接期会报 "undefined hidden symbol";改用 dlopen+dlsym 规避)。
+# 这两个库随 HAP 分发(CMakeLists.txt 的 GECKO_RUNTIME_LIBS 拷贝)。
+# 写剪贴板无需权限;读需 ohos.permission.READ_PASTEBOARD(module.json5 声明)。
+
+FINAL_LIBRARY = "xul"

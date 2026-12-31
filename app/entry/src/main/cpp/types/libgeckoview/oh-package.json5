@@ -1,0 +1,6 @@
+{
+  "name": "libgeckoview.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "Compile-time declarations for the minimal libgeckoview.so NAPI subset used by the Fenwing shell."
+}

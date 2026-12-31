@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "module description"
+      "value": "Fenwing · Gecko ESR browser for HarmonyOS"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Gecko 内核驱动浏览器"
+      "value": "Fenwing Browser"
     },
     {
       "name": "EntryAbility_label",

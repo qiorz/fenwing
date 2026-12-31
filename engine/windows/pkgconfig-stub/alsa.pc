@@ -1,0 +1,10 @@
+prefix=D:/ff-ohos/work/esr153-win-toolchain/pkgconfig-stub
+exec_prefix=${prefix}
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: alsa
+Description: ESR153 configure probe stub (not a real ALSA)
+Version: 1.2.0
+Libs:
+Cflags:

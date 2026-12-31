@@ -1,11 +1,11 @@
 {
   "name": "entry",
-  "version": "1.0.0",
-  "description": "Please describe the basic information.",
+  "version": "2.0.0",
+  "description": "Fenwing browser for HarmonyOS.",
   "main": "",
   "author": "",
-  "license": "",
+  "license": "MPL-2.0",
   "dependencies": {
-    "gecko": "file:../gecko"
+    "libgeckoview.so": "file:./src/main/cpp/types/libgeckoview"
   }
 }

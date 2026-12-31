@@ -1,7 +1,5 @@
 {
   "src": [
-    "pages/BrowserPage",
-    "pages/Index",
-    "pages/JsSmokePage"
+    "pages/Index"
   ]
 }

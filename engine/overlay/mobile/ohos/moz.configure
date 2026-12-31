@@ -1,0 +1,81 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/mozilla.org/MPL/2.0/.
+
+# OpenHarmony 项目级 moz.configure
+# 参考 mobile/android/moz.configure,移除 Android SDK / Gradle / Java 依赖。
+#
+# 关键:必须 include("../../toolkit/moz.configure"),否则 IPDL_ROOT /
+# WEBIDL_ROOT / XPCOM_ROOT 等不会被 set_config,后端 emitter 在处理
+# IPDL_SOURCES 时会因 ipdl_root 为 None 而崩溃。
+
+project_flag(
+    "MOZ_OHOS_EXCLUDE_FONTS",
+    help="Whether to exclude font files from the build",
+    default=True,
+)
+
+# OpenHarmony 单进程模型,不需要多内容进程服务。
+option(
+    "--num-content-services",
+    default="1",
+    help="The number of content process services (OHOS uses single process)",
+)
+
+
+@depends("--num-content-services")
+def num_content_services(value):
+    strValue = value[0]
+    intValue = int(strValue)
+    return strValue
+
+
+set_config("MOZ_OHOS_CONTENT_SERVICE_COUNT", num_content_services)
+set_define("MOZ_OHOS_CONTENT_SERVICE_COUNT", num_content_services)
+
+# OpenHarmony 使用 NAPI 而非 JNI。
+set_config("MOZ_NAPI", True)
+set_define("MOZ_NAPI", True)
+
+# stage1:用完整 Places(MOZ_PLACES)而非 GeckoViewHistory。GeckoViewHistory 依赖
+# Android widget 的 EventDispatcher 等(尚未移植到 OHOS);Places 的
+# mozilla::places::History 同样注册了 components::History,满足 docshell 依赖,
+# 且无需 Android widget 基础设施。
+imply_option("MOZ_PLACES", True)
+
+imply_option("MOZ_APP_UA_NAME", "Firefox")
+imply_option("MOZ_APP_VENDOR", "Mozilla")
+imply_option("MOZ_APP_ID", "{aa3c5121-dab2-40e2-81ca-7ea25febc110}")
+
+# v36:补全 imply_option,对齐 mobile/android/moz.configure:114-121。
+# - MOZ_NORMANDY=False:OHOS 无 Normandy 远程配置服务。
+# - MOZ_SERVICES_HEALTHREPORT=False:OHOS 无 HealthReport 实现(GeckoViewHealthReporter
+#   依赖 Android JNI,尚未移植)。
+# - MOZ_SERVICES_SYNC=False:OHOS 无 Sync 实现(Sync 依赖 desktop profile/UI,未移植)。
+#   显式 imply 防止 browser/ 被拉进构建后默认开启 Sync 报错。
+# - BROWSER_CHROME_URL:设置默认 chrome 窗口 URI 的编译期 DEFINE。
+#   stage2 native UI 移植:OHOS 加载 chrome://browser/content/browser.xhtml 作为
+#   top-level chrome 文档(复用 DefaultCLH.sys.mjs 的 toolkit.defaultChromeURI 流程)。
+#   运行时实际打开哪个 chrome 文档由 geckoview-prefs.js 的 toolkit.defaultChromeURI
+#   决定,这里的 DEFINE 仅作 chrome 资源注册与兜底。
+imply_option("MOZ_NORMANDY", False)
+imply_option("MOZ_SERVICES_HEALTHREPORT", False)
+imply_option("MOZ_SERVICES_SYNC", False)
+imply_option("BROWSER_CHROME_URL", "chrome://browser/content/browser.xhtml")
+
+
+@depends(target)
+def check_target(target):
+    if target.os != "OHOS":
+        die(
+            "You must specify --target=aarch64-unknown-linux-ohos (or some "
+            "other valid OpenHarmony target) when building mobile/ohos."
+        )
+
+
+include("../shared/moz.configure")
+# toolkit/moz.configure 提供 IPDL_ROOT / WEBIDL_ROOT / XPCOM_ROOT 以及大量
+# Gecko 选项,缺失会导致后端生成崩溃。必须包含。
+include("../../toolkit/moz.configure")

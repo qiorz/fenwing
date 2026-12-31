@@ -1,9 +1,9 @@
 {
   "app": {
-    "bundleName": "com.example.firefoxport",
-    "vendor": "example",
-    "versionCode": 1000429,
-    "versionName": "1.4.0-dev.29",
+    "bundleName": "com.example.fenwing",
+    "vendor": "fenwing",
+    "versionCode": 200000000,
+    "versionName": "2.0.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

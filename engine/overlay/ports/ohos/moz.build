@@ -1,0 +1,58 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# OpenHarmony NAPI 桥接层构建配置
+# 产出 libgeckoview.so(NAPI 模块,包装 libxul.so)
+
+# GeckoView NAPI 入口模块(注意:SOURCES 必须按字母顺序排序)
+SOURCES += [
+    "geckoview.cpp",
+    "InputEventForwarder.cpp",
+    "XComponentRenderer.cpp",
+]
+
+# NAPI 头文件路径(注意:LOCAL_INCLUDES 必须按字母顺序排序)
+# "!/build" 指向 objdir/build/(application.ini.h 生成在此)
+# "/path" 指向源码目录 path/
+LOCAL_INCLUDES += [
+    "!/build",  # application.ini.h(sAppData 静态常量,生成在 objdir/build/)
+    "/ipc/chromium/src",
+    "/widget/openharmony",
+    "/xpcom/glue",
+]
+
+# 动态链接 libxul.so(Gecko 内核本体)。
+# 注意:不能用 USE_LIBS += ["xul"],那会引用静态库 xul_s(包含 Gecko 全部 .o),
+# 这些 .o 引用 libxul.so 的 hidden 内部符号(MOZ_Z_*、encoding_mem_*、
+# nsstring_fallible_append_* 等),触发 "undefined hidden symbol" 链接错误。
+# USE_LIBS += ["xul-real"] 引用 toolkit/library/build/moz.build 中定义的
+# SharedLibrary "xul-real"(产出 libxul.so),让 build system 自动通过
+# -L dist/bin -lxul 动态链接,仅引用 libxul.symbols 中导出的符号
+# (当前只有 XRE_GetBootstrap)。
+# libxul.so 的内部 XPCOM API(nsIWindowWatcher/NS_DispatchToMainThread 等)
+# 在 libxul 中是 hidden 符号,无法被 libgeckoview.so 直接调用,
+# 因此本模块的 NAPI 接口仅通过 Bootstrap 公开虚函数(XRE_main 等)与 Gecko 交互。
+USE_LIBS += [
+    "xul-real",
+]
+
+# 产出为共享库 libgeckoview.so
+SharedLibrary("geckoview")
+
+# MOZILLA_INTERNAL_API: 允许外部模块使用 XPCOM 字符串等内部 API
+# 不定义此宏会导致 nsTSubstring.h 报错 "Using XPCOM strings is limited to code linked into libxul"
+DEFINES["MOZILLA_INTERNAL_API"] = True
+
+# OpenHarmony NDK 库链接
+# 注意:OHOS NDK 的库文件名带 .z 中缀(如 libace_napi.z.so),
+# 不能用 OS_LIBS 简写(会被查找为 libace_napi.so,不存在),
+# 必须用 LDFLAGS + "-l:" 语法指定完整文件名。
+# XComponent 接口在 libace_ndk.z.so 中(native_interface_xcomponent.h 注释:@library libace_ndk.z.so)。
+LDFLAGS += [
+    "-l:libace_napi.z.so",   # NAPI 运行时
+    "-l:libace_ndk.z.so",    # ArkUI NDK(含 OH_NativeXComponent)
+    "-l:libhilog_ndk.z.so",  # hilog 日志
+    "-lnative_display_manager",  # OHOS DisplayManager(获取真实 DPI)
+    "-lEGL",                 # EGL 渲染
+    "-lGLESv3",              # OpenGL ES 3
+    "-lohinputmethod",       # OHOS IME NDK(v57:软键盘控制 + 文本输入回调)
+]

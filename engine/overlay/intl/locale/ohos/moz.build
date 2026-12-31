@@ -1,0 +1,11 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+SOURCES += [
+    "OSPreferences_ohos.cpp",
+]
+
+LOCAL_INCLUDES += [
+    "/intl/locale",
+]
+
+FINAL_LIBRARY = "xul"

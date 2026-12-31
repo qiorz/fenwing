@@ -1,0 +1,18 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+with Files("**"):
+    BUG_COMPONENT = ("Toolkit", "Content Prompts")
+
+# OpenHarmony: browser/ and mobile/shared are both built into one flat layout;
+# mobile/shared/components/geckoview installs the GeckoView PromptCollection at
+# the same modules/ destination. Keep the GeckoView variant on OHOS.
+if CONFIG["MOZ_WIDGET_TOOLKIT"] != "openharmony":
+    EXTRA_JS_MODULES += [
+        "PromptCollection.sys.mjs",
+    ]
+
+XPCOM_MANIFESTS += [
+    "components.conf",
+]

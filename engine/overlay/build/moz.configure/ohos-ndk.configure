@@ -1,0 +1,82 @@
+# -*- Mode: python; indent-tabs-mode: nil; tab-width: 40 -*-
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/mpl/2.0/.
+#
+# OpenHarmony NDK configuration, modeled after android-ndk.configure.
+# Resolves the SDK path/sysroot and contributes the OHOS target/sysroot flags
+# to the final compiler/linker flag sets assembled by flags.configure and
+# finalize-flags.configure.
+#
+# The actual compiler driver is the CC/CXX wrapper from esr153-toolchain
+# (Clang 20 with the OHOS target, sysroot, libc++ and LLD); these flags make
+# the target explicit in MOZ_* generated flag variables as well.
+
+option(
+    env="OHOS_SDK_NATIVE",
+    nargs=1,
+    help="Path to the OpenHarmony native SDK (NDK)",
+)
+
+
+@depends("OHOS_SDK_NATIVE")
+@imports("os")
+def ohos_ndk_root(value):
+    if value:
+        path = value[0]
+        if not os.path.isdir(path):
+            die("OHOS_SDK_NATIVE path does not exist: %s", path)
+        return path
+    die("OpenHarmony NDK not found. Set OHOS_SDK_NATIVE env var.")
+
+
+set_config("OHOS_NDK", ohos_ndk_root)
+
+
+@depends(ohos_ndk_root)
+@imports("os")
+def ohos_sysroot(ndk_root):
+    # OHOS sysroot: <ndk>/sysroot
+    return os.path.join(ndk_root, "sysroot")
+
+
+set_config("OHOS_SYSROOT", ohos_sysroot)
+
+
+# Only evaluated when compiling for OHOS (include(..., when=compiling_ohos)).
+# Returns an empty namespace-ish None for other targets; all consumers guard
+# on truthiness of ohos_flags.
+@depends(ohos_ndk_root, ohos_sysroot, target)
+def ohos_flags(ndk_root, sysroot, target):
+    # Clang's OHOS target triple is <cpu>-linux-ohos (e.g. aarch64-linux-ohos).
+    clang_target = "%s-linux-ohos" % target.cpu
+
+    cflags = [
+        "--target=%s" % clang_target,
+        "--sysroot=%s" % sysroot,
+        # OpenHarmony uses musl libc; define markers consumed by third-party code.
+        "-D__MUSL__",
+        "-DMDB_USE_ROBUST=0",
+        "-D__OHOS__",
+        "-Wno-error=unused-command-line-argument",
+        # third_party/libwebrtc generated moz.build keys WEBRTC_* macros off
+        # OS_TARGET, which has no OHOS entry yet; treat it like Linux/POSIX.
+        "-DWEBRTC_POSIX",
+        "-DWEBRTC_LINUX",
+    ]
+
+    # SDK libc++15 gates C++20 ranges (e.g. std::ranges::filter_view) behind this macro.
+    cxxflags = cflags + ["-D_LIBCPP_ENABLE_EXPERIMENTAL"]
+
+    return namespace(
+        cflags=cflags,
+        cxxflags=cxxflags,
+        asflags=["--target=%s" % clang_target, "--sysroot=%s" % sysroot],
+        ldflags=[
+            "--target=%s" % clang_target,
+            "--sysroot=%s" % sysroot,
+            "-fuse-ld=lld",
+            "-Wl,--build-id",
+        ],
+    )

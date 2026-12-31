@@ -1,0 +1,24 @@
+# vim: set filetype=python:
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can get one at http://mozilla.org/mozilla.org/MPL/2.0/.
+
+# OpenHarmony 应用 mozbuild
+# stage2:构建 Gecko 内核核心(产出 libxul.so) + NAPI 桥接(产出 libgeckoview.so)。
+# ports/ohos 实现 geckoview.cpp(XRE_main 启动)、XComponentRenderer.cpp(Surface 渲染 stub)、
+# InputEventForwarder.cpp(输入事件 stub)。
+#
+# include("/toolkit/toolkit.mozbuild") 已覆盖 Gecko 全部核心模块。
+
+include("/toolkit/toolkit.mozbuild")
+
+DIRS += [
+    "/%s" % CONFIG["MOZ_BRANDING_DIRECTORY"],
+    "/mobile/ohos",
+    "/ports/ohos",
+    # stage2 native UI:拉进 browser/(Firefox 原生 UI)。browser/moz.build 中的
+    # DIST_SUBDIR="browser" 与 browser/app 的 GeckoProgram 已用 MOZ_WIDGET_TOOLKIT
+    # 守护跳过(OHOS 不需要 ELF 与 browser 子目录),不会破坏 chrome 注册路径。
+    # browser/app 的递归进入由 browser/moz.build 的 DIRS 中 "app" 项同样守护。
+    "/browser",
+]
