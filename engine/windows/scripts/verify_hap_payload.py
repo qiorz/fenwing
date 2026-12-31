@@ -10,7 +10,7 @@ from zipfile import ZipFile
 from package_omni import check_omni, require, sha
 from stage_m21 import LIBDIR, LIBS, OMNI, check_elf, llvm, validated
 
-BUNDLE = "com.example.fenwing"
+BUNDLE = "com.qiorz.fenwing"
 RAW = "resources/rawfile/omni.ja"
 STAMP = "resources/rawfile/omni.sha256"
 PERMISSIONS = {

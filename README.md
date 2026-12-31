@@ -20,7 +20,7 @@ Fenwing 用 ArkTS 画标签栏、地址栏和菜单，把网页交给 Gecko 和 
 
 - 设备：HarmonyOS 7、API 26、arm64，面向平板和二合一，未适配手机。
 - 下载上方的 **unsigned.hap**，不要把 GitHub 自动生成的源码压缩包当成安装包。先核对 SHA-256，再使用 DevEco Studio 和自己的开发者签名。未签名包不能直接安装。
-- 应用标识 `com.example.fenwing`，版本 `2.0.0`（`200000000`）。签名配置须匹配应用标识、目标设备及[清单](app/entry/src/main/module.json5)所需权限。除联网外，Gecko 还需要两项可执行内存相关的内核权限；普通签名不一定具备。
+- 当前主线应用标识 `com.qiorz.fenwing`（已发布的 v2.0.0 附件仍为 `com.example.fenwing`），版本 `2.0.0`（`200000000`）。签名配置须匹配应用标识、目标设备及[清单](app/entry/src/main/module.json5)所需权限。除联网外，Gecko 还需要两项可执行内存相关的内核权限；普通签名不一定具备。
 - 旧工程和早期 ESR 测试版的应用标识不同，系统不会自动迁移数据。先保留旧应用及备份；不要为解决签名冲突卸载旧版。
 
 ```text
